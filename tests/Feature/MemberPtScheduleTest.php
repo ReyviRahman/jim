@@ -27,21 +27,21 @@ class MemberPtScheduleTest extends TestCase
         $this->travelTo(now()->setDate(2026, 9, 21)->setTime(6, 0));
     }
 
-    public function test_calendar_has_fifteen_slots_each_day_and_navigates_weeks(): void
+    public function test_calendar_has_sixteen_slots_each_day_and_navigates_weeks(): void
     {
         $membership = $this->membership();
-        $page = $this->page($membership)->assertSee('07:00 - 08:00')->assertDontSee('12:00 - 13:00')->assertSee('08:00 - 09:00')->assertSee('22:00 - 23:00');
+        $page = $this->page($membership)->assertSee('07:00 - 08:00')->assertSee('12:00 - 13:00')->assertSee('08:00 - 09:00')->assertSee('22:00 - 23:00');
         $calendar = $page->get('calendar');
         $this->assertCount(7, $calendar);
         foreach ($calendar as $day) {
-            $this->assertCount(15, $day['slots']);
+            $this->assertCount(16, $day['slots']);
         }
         $page->call('nextWeek')->assertSet('weekStart', '2026-09-28')
             ->call('previousWeek')->assertSet('weekStart', '2026-09-21')
             ->call('previousWeek')->call('thisWeek')->assertSet('weekStart', '2026-09-21');
     }
 
-    public function test_existing_closed_slots_show_booking_details_without_a_booking_button(): void
+    public function test_noon_slot_shows_old_booking_details_and_allows_new_booking(): void
     {
         $membership = $this->membership();
         foreach (['12:00'] as $time) {
@@ -49,9 +49,11 @@ class MemberPtScheduleTest extends TestCase
             $page = $this->page($membership);
             $slot = collect($page->get('calendar')[1]['slots'])->firstWhere('time', $time);
             $this->assertSame($booking->id, $slot['ownBookings'][0]['id']);
-            $this->assertFalse($slot['bookable']);
-            $page->assertDontSeeHtml("openBookingModal('2026-09-22', '$time')")
-                ->call('openBookingModal', '2026-09-22', $time)->assertHasErrors('bookingTime');
+            $this->assertTrue($slot['bookable']);
+            $page->assertSeeHtml("openBookingModal('2026-09-22', '$time')")
+                ->call('openBookingModal', '2026-09-22', $time)->assertSet('showBookingModal', true)
+                ->set('studioType', 'regular')->call('book')->assertHasNoErrors();
+            $this->assertDatabaseHas('pt_bookings', ['membership_id' => $membership->id, 'booking_time' => '12:00:00', 'status' => 'pending']);
         }
     }
 
@@ -411,7 +413,7 @@ class MemberPtScheduleTest extends TestCase
 
     public static function invalidTimes(): array
     {
-        return [['2026-09-22', '12:00'], ['2026-09-22', '06:00'], ['2026-09-22', '23:00'], ['2026-09-22', '07:30'], ['2026-09-22', '07:00:01'], ['2026-02-30', '08:00'], ['invalid', '08:00'], ['2026-09-20', '08:00']];
+        return [['2026-09-22', '06:00'], ['2026-09-22', '23:00'], ['2026-09-22', '07:30'], ['2026-09-22', '07:00:01'], ['2026-02-30', '08:00'], ['invalid', '08:00'], ['2026-09-20', '08:00']];
     }
 
     public function test_reopened_seven_oclock_slot_can_be_booked(): void
