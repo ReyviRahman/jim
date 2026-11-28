@@ -282,6 +282,9 @@ new #[Layout('layouts::admin')] class extends Component
         if (! $this->renewalSelectionReady(true)) {
             return;
         }
+        if ($this->requiresPtOnboarding) {
+            $this->pt_id = null;
+        }
         $this->validateMembershipDates();
         $this->validateSelectedPackageAvailability();
         $addonInput = $this->validatedAddon();
@@ -561,16 +564,18 @@ new #[Layout('layouts::admin')] class extends Component
                                     @error('pt_package_id') <span role="alert" class="text-red-500 text-xs mt-1 block">{{ $message }}</span> @enderror
                                 </div>
 
-                                <div class="md:col-span-2">
-                                    <label for="pt_id" class="block mb-2.5 text-sm font-medium text-heading">Pilih Personal Trainer</label>
-                                    <select id="pt_id" wire:model.live="pt_id" class="bg-white border border-default-medium text-heading text-sm rounded-md focus:ring-brand focus:border-brand block w-full px-3 py-2.5 shadow-xs">
-                                        <option value="">-- Pilih Trainer --</option>
-                                        @foreach($this->trainers as $trainer)
-                                            <option value="{{ $trainer->id }}">{{ $trainer->name }}</option>
-                                        @endforeach
-                                    </select>
-                                    @error('pt_id') <span role="alert" class="text-red-500 text-xs mt-1 block">{{ $message }}</span> @enderror
-                                </div>
+                                @unless($this->requiresPtOnboarding)
+                                    <div class="md:col-span-2">
+                                        <label for="pt_id" class="block mb-2.5 text-sm font-medium text-heading">Pilih Personal Trainer</label>
+                                        <select id="pt_id" wire:model.live="pt_id" class="bg-white border border-default-medium text-heading text-sm rounded-md focus:ring-brand focus:border-brand block w-full px-3 py-2.5 shadow-xs">
+                                            <option value="">-- Pilih Trainer --</option>
+                                            @foreach($this->trainers as $trainer)
+                                                <option value="{{ $trainer->id }}">{{ $trainer->name }}</option>
+                                            @endforeach
+                                        </select>
+                                        @error('pt_id') <span role="alert" class="text-red-500 text-xs mt-1 block">{{ $message }}</span> @enderror
+                                    </div>
+                                @endunless
                             </div>
                         </div>
                         @endif

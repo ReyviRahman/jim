@@ -3,10 +3,27 @@
 namespace App\Livewire\Concerns;
 
 use App\Models\GymPackage;
+use App\Models\User;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Computed;
 
 trait ChecksSelectedPackageAvailability
 {
+    #[Computed]
+    public function requiresPtOnboarding(): bool
+    {
+        if ($this->registration_type !== 'pt') {
+            return false;
+        }
+
+        $ptHistory = fn ($query) => $query->whereIn('type', ['pt', 'bundle_pt_membership']);
+
+        return User::whereKey($this->selectedUsers->modelKeys())
+            ->whereDoesntHave('paidMemberships', $ptHistory)
+            ->whereDoesntHave('memberships', $ptHistory)
+            ->exists();
+    }
+
     protected function validateSelectedPackageAvailability(): void
     {
         $fields = [];

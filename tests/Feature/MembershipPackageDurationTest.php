@@ -124,6 +124,21 @@ class MembershipPackageDurationTest extends TestCase
     }
 
     #[DataProvider('forms')]
+    public function test_first_pt_purchase_is_saved_for_onboarding(bool $renew): void
+    {
+        [$form] = $this->membershipForm($renew);
+        $pt = $this->package(['type' => 'pt', 'pt_sessions' => 8]);
+        $coach = User::factory()->create(['role' => 'pt']);
+        $form->set('registration_type', 'pt')->set('pt_package_id', $pt->id)
+            ->set('start_date', '2026-10-01')->assertDontSeeHtml('id="pt_id"')
+            ->set('has_addon', 'no')->set('pt_id', $coach->id)->call('save')->assertHasNoErrors();
+        $membership = Membership::awaitingPtOnboarding()->sole();
+        $this->assertNull($membership->pt_id);
+        Livewire::withQueryParams(['users' => [$membership->user_id]])->test('pages::dashboard.admin.membership.paket')
+            ->set('registration_type', 'pt')->assertSeeHtml('id="pt_id"');
+    }
+
+    #[DataProvider('forms')]
     public function test_bundle_dates_and_partial_payment(bool $renew): void
     {
         [$form, $gym] = $this->membershipForm($renew);
