@@ -58,6 +58,31 @@ class MembershipRenewalBookingTest extends TestCase
         $this->assertSame('2026-10-01', $old->pt_end_date->toDateString());
     }
 
+    public function test_admin_booking_dates_respect_expiry_at_selection_and_save(): void
+    {
+        [$old, $renewal] = $this->memberships(['status' => 'active', 'is_active' => true]);
+        $page = $this->page($old);
+        $renewal->update(['is_renewal' => false]);
+        $this->assertNotContains($old->id, $page->get('filteredMemberships')->modelKeys());
+        $page->call('saveInsertBooking')->assertHasErrors('insertDate');
+
+        $detail = Livewire::actingAs($this->headCoach)->test('pages::dashboard.admin.sesi-pt.membership-detail', ['membership' => $old])
+            ->set('bookingPtId', $old->pt_id)->set('bookingTime', '09:00')->set('bookingDate', '2026-10-02');
+        $detail->call('saveBooking')->assertHasErrors('bookingDate');
+        $this->assertDatabaseCount('pt_bookings', 0);
+        $this->assertSame(3, $old->fresh()->remaining_sessions);
+
+        $detail->set('bookingDate', '2026-10-01')->call('saveBooking')->assertHasNoErrors();
+        $renewal->update(['is_renewal' => true, 'package_name' => 'PT Perpanjangan 20 Sesi']);
+        $detail->set('bookingPtId', $old->pt_id)->set('bookingTime', '10:00')->set('bookingDate', '2026-10-02')
+            ->call('saveBooking')->assertHasNoErrors();
+        $booking = PtBooking::whereDate('booking_date', '2026-10-02')->sole();
+        $page->call('openDetailModal', $booking->id)->assertSee('PT Perpanjangan 20 Sesi')
+            ->assertSeeHtml('href="'.route('admin.riwayat.detail', $renewal->user_id).'#membership-'.$renewal->id.'"');
+        $this->get(route('admin.riwayat.detail', $renewal->user_id))->assertOk()
+            ->assertSee('id="membership-'.$renewal->id.'"', false);
+    }
+
     public static function invalidPackages(): array
     {
         return [

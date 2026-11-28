@@ -794,6 +794,14 @@ new #[Layout('layouts::admin')] class extends Component
         $query = Membership::with(['user', 'ptPackage', 'personalTrainer'])
             ->bookableByAdmin();
 
+        if ($this->insertType === 'fleksibel' && $this->insertDate) {
+            $query->where(function ($eligible) {
+                $eligible->whereNull('pt_end_date')
+                    ->orWhereDate('pt_end_date', '>=', $this->insertDate)
+                    ->orWhere(fn ($renewed) => $renewed->withBookingRenewal());
+            });
+        }
+
         if (! empty($this->insertMembershipSearch)) {
             $search = '%'.$this->insertMembershipSearch.'%';
             $query->where(function ($q) use ($search) {
@@ -829,7 +837,7 @@ new #[Layout('layouts::admin')] class extends Component
                 }
             }
         } else {
-            $rules['insertDate'] = ['required', 'date'];
+            $rules['insertDate'] = ['required', 'date_format:Y-m-d'];
             $rules['insertTime'] = ['bail', 'required', 'date_format:H:i,H:i:s', function ($attribute, string $value, \Closure $fail): void {
                 if (in_array((int) $value, PtBooking::CLOSED_HOURS, true)) {
                     $fail('Jam ini ditutup untuk booking baru.');
@@ -847,7 +855,7 @@ new #[Layout('layouts::admin')] class extends Component
             'insertType.required' => 'Pilih tipe booking terlebih dahulu.',
             'insertType.in' => 'Tipe booking tidak valid.',
             'insertDate.required' => 'Tanggal booking wajib tersedia.',
-            'insertDate.date' => 'Tanggal booking tidak valid.',
+            'insertDate.date_format' => 'Tanggal booking tidak valid.',
             'insertTime.required' => 'Waktu booking wajib tersedia.',
             'insertTime.date_format' => 'Waktu booking tidak valid.',
             'insertWeekStart.required' => 'Minggu awal booking wajib tersedia.',
@@ -919,6 +927,11 @@ new #[Layout('layouts::admin')] class extends Component
 
             if (! $membership) {
                 return 'invalid_membership';
+            }
+
+            $endDate = $membership->ptBookingEndDate();
+            if ($endDate !== null && $validated['insertDate'] > $endDate) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['insertDate' => 'Tanggal sesi melewati masa berlaku paket PT.']);
             }
 
             if (! $validated['insertIsFree']) {
@@ -1517,6 +1530,15 @@ new #[Layout('layouts::admin')] class extends Component
 
                     <div class="booking-detail-validity booking-detail-panel p-5">
                         <h4 class="text-xl font-bold mb-5">Masa Berlaku Paket</h4>
+                        @php
+                            $renewal = $membership?->is_renewal ? $membership : null;
+                            if ($membership?->pt_end_date && $booking->booking_date->gt($membership->pt_end_date) && $membership->hasRenewalSuccessor()) {
+                                $renewal = $membership->renewalSuccessor;
+                            }
+                        @endphp
+                        @if($renewal)
+                            <p class="mb-4 text-sm text-brand">Renewal dari <a class="underline underline-offset-2" href="{{ route('admin.riwayat.detail', $renewal->user_id) }}#membership-{{ $renewal->id }}">{{ $renewal->package_name ?: ($renewal->pt_package_name_snapshot ?: $renewal->ptPackage?->name ?: $renewal->gym_package_name_snapshot ?: $renewal->gymPackage?->name ?: 'paket #'.$renewal->id) }}</a></p>
+                        @endif
                         <div class="grid grid-cols-2 gap-5">
                             <div class="flex items-center gap-5">
                                 <div class="booking-detail-icon flex size-14 shrink-0 items-center justify-center rounded-2xl text-white">

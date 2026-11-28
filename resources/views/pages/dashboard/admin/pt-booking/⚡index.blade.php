@@ -86,13 +86,9 @@ new #[Layout('layouts::admin')] class extends Component
     {
         $validated = $this->validate([
             'startDate' => ['required', 'date_format:Y-m-d'],
-            'endDate' => ['required', 'date_format:Y-m-d', 'after_or_equal:startDate'],
             'selectedCoachId' => ['required', 'integer', Rule::exists(User::class, 'id')->where('role', 'pt')->where('is_active', true)],
         ], [
             'startDate.required' => 'Tanggal mulai harus diisi.',
-            'endDate.required' => 'Tanggal akhir wajib diisi.',
-            'endDate.date_format' => 'Tanggal akhir tidak valid.',
-            'endDate.after_or_equal' => 'Tanggal akhir tidak boleh sebelum tanggal mulai.',
             'startDate.date_format' => 'Tanggal mulai tidak valid.',
             'selectedCoachId.required' => 'Pilih coach terlebih dahulu.',
             'selectedCoachId.exists' => 'Coach harus merupakan PT yang aktif.',
@@ -114,7 +110,7 @@ new #[Layout('layouts::admin')] class extends Component
                 'is_active' => true,
                 'start_date' => $validated['startDate'],
                 'pt_id' => $coach->id,
-                'pt_end_date' => $validated['endDate'],
+                'pt_end_date' => $this->activationEndDate($membership, $validated['startDate']),
             ]);
         });
 
@@ -357,10 +353,8 @@ new #[Layout('layouts::admin')] class extends Component
                         </div>
                         <div>
                             <label for="endDate" class="block text-sm font-medium text-heading mb-1">Tanggal Akhir PT</label>
-                            <input type="date" id="endDate" wire:model="endDate" required
-                                class="w-full px-3 py-2 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs">
-                            <p class="text-sm text-body">Diisi otomatis dari durasi master paket dan dapat diubah.</p>
-                            @error('endDate') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
+                            <output id="endDate" class="block text-sm font-semibold text-heading">{{ $endDate ?: '—' }}</output>
+                            <p class="text-sm text-body">Durasi paket: {{ $this->selectedMembership?->ptPackage?->durationLabel(includeTotalDays: false) ?? 'Durasi belum diisi' }}</p>
                         </div>
                     </div>
                     <div class="p-6 border-t border-default-medium flex gap-3 justify-end">

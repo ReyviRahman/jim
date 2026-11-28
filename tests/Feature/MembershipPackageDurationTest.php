@@ -105,26 +105,22 @@ class MembershipPackageDurationTest extends TestCase
     }
 
     #[DataProvider('forms')]
-    public function test_dates_follow_start_and_package_and_save_edited_end_date(bool $renew): void
+    public function test_dates_follow_start_and_package_and_save_current_master_end_date(bool $renew): void
     {
         [$form, $package] = $this->membershipForm($renew);
         $form->set('start_date', '2026-10-01')->assertSet('membership_end_date', '2026-10-30')
             ->set('start_date', '2026-02-01')->assertSet('membership_end_date', '2026-03-02')
             ->set('start_date', '2026-12-20')->assertSet('membership_end_date', '2027-01-18')
-            ->assertSeeHtml('wire:model.live="membership_end_date"');
+            ->assertSeeHtml('<output id="membership_end_date"');
         $weekly = $this->package(['duration_months' => 0, 'duration_weeks' => 1]);
         $form->set('gym_package_id', $weekly->id)->assertSet('membership_end_date', '2026-12-26');
-        $form->set('gym_package_id', $package->id)->set('membership_end_date', '2099-01-01')
-            ->assertSet('membership_end_date', '2099-01-01');
-        $form->set('membership_end_date', '2026-12-19')->call('save')->assertHasErrors('membership_end_date');
-        $form->set('membership_end_date', 'bad-date')->call('save')->assertHasErrors('membership_end_date');
-        $form->set('membership_end_date', '2099-01-01');
+        $form->set('gym_package_id', $package->id)->set('membership_end_date', '2099-01-01');
         $package->update(['duration_months' => 0, 'duration_days' => 2]);
         $form->call('save')->assertHasNoErrors()->assertRedirect();
         $membership = Membership::latest('id')->firstOrFail();
-        $this->assertSame('2099-01-01', $membership->membership_end_date->toDateString());
+        $this->assertSame('2026-12-21', $membership->membership_end_date->toDateString());
         $this->assertSame($renew, $membership->is_renewal);
-        $this->assertSame('2099-01-01', $membership->transactions()->sole()->end_date->toDateString());
+        $this->assertSame('2026-12-21', $membership->transactions()->sole()->end_date->toDateString());
     }
 
     #[DataProvider('forms')]
@@ -135,7 +131,8 @@ class MembershipPackageDurationTest extends TestCase
         $form->set('registration_type', 'bundle_pt_membership')->set('gym_package_id', $gym->id)
             ->set('pt_package_id', $pt->id)->set('start_date', '2026-10-01')
             ->assertSet('membership_end_date', '2026-10-30')->assertSet('pt_end_date', '2026-10-14')
-            ->assertSeeHtml('id="membership_end_date"')->assertSeeHtml('id="pt_end_date"')
+            ->assertSeeHtml('id="membership_end_date"')->assertSeeHtml('<output id="pt_end_date"')
+            ->assertSee('30 Oktober 2026')->assertSee('14 Oktober 2026')
             ->assertSee('Gym: 1 bulan / PT: 2 minggu')
             ->set('payment_type', 'partial')->set('start_date', '2026-11-01')
             ->set('gym_package_id', $gym->id)->assertSet('start_date', null)

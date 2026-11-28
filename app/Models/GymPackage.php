@@ -64,7 +64,7 @@ class GymPackage extends Model
         return $this->duration_months * 30 + $this->duration_weeks * 7 + $this->duration_days;
     }
 
-    public function durationLabel(): string
+    public function durationLabel(bool $includeTotalDays = true): string
     {
         $parts = [];
         foreach (['duration_months' => 'bulan', 'duration_weeks' => 'minggu', 'duration_days' => 'hari'] as $field => $unit) {
@@ -73,7 +73,15 @@ class GymPackage extends Model
             }
         }
 
-        return $parts ? implode(' ', $parts).' ('.$this->durationInDays().' hari)' : 'Durasi belum diisi';
+        if (! $parts) {
+            return 'Durasi belum diisi';
+        }
+
+        if ($includeTotalDays) {
+            $parts[] = '('.$this->durationInDays().' hari)';
+        }
+
+        return implode(' ', $parts);
     }
 
     public function memberships(): HasMany

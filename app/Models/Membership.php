@@ -138,6 +138,13 @@ class Membership extends Model
             && $this->hasRenewalSuccessor();
     }
 
+    public function ptBookingEndDate(): ?string
+    {
+        return $this->pt_end_date && ! $this->canBookUsingRenewal()
+            ? $this->pt_end_date->toDateString()
+            : null;
+    }
+
     public function scopeWithBookingRenewal(Builder $query): Builder
     {
         return $query->whereIn('status', ['active', 'completed'])

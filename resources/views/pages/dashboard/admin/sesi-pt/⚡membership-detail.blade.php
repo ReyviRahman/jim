@@ -248,7 +248,7 @@ new #[Layout('layouts::admin')] class extends Component
     public function saveBooking(): void
     {
         $validated = $this->validate([
-            'bookingDate' => 'required|date',
+            'bookingDate' => 'required|date_format:Y-m-d',
             'bookingTime' => 'required',
             'bookingAttendance' => 'required|in:attended,noshow',
             'bookingQuantity' => 'required|integer|min:1',
@@ -263,34 +263,39 @@ new #[Layout('layouts::admin')] class extends Component
             'bookingPtId.exists' => 'Coach tidak valid.',
         ]);
 
-        if (! $this->bookingIsFree && $this->membership->remaining_sessions < $validated['bookingQuantity']) {
-            $this->addError('booking', 'Sisa sesi membership tidak mencukupi untuk jumlah booking yang diminta.');
+        DB::transaction(function () use ($validated): void {
+            $membership = Membership::query()->lockForUpdate()->findOrFail($this->membership->id);
+            $endDate = $membership->ptBookingEndDate();
+            if ($endDate !== null && $validated['bookingDate'] > $endDate) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['bookingDate' => 'Tanggal sesi melewati masa berlaku paket PT.']);
+            }
 
-            return;
-        }
+            if (! $this->bookingIsFree && $membership->remaining_sessions < $validated['bookingQuantity']) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['booking' => 'Sisa sesi membership tidak mencukupi untuk jumlah booking yang diminta.']);
+            }
 
-        for ($i = 0; $i < $validated['bookingQuantity']; $i++) {
-            PtBooking::create([
-                'membership_id' => $this->membership->id,
-                'member_id' => $this->membership->user_id,
-                'pt_id' => $validated['bookingPtId'],
-                'booking_date' => $validated['bookingDate'],
-                'booking_time' => $validated['bookingTime'],
-                'status' => 'approved',
-                'attendance' => $validated['bookingAttendance'],
-                'is_free' => $this->bookingIsFree,
-            ]);
-        }
+            for ($i = 0; $i < $validated['bookingQuantity']; $i++) {
+                PtBooking::create([
+                    'membership_id' => $membership->id,
+                    'member_id' => $membership->user_id,
+                    'pt_id' => $validated['bookingPtId'],
+                    'booking_date' => $validated['bookingDate'],
+                    'booking_time' => $validated['bookingTime'],
+                    'status' => 'approved',
+                    'attendance' => $validated['bookingAttendance'],
+                    'is_free' => $this->bookingIsFree,
+                ]);
+            }
 
-        if (! $this->bookingIsFree) {
-            $membership = $this->membership->fresh();
-            if ($membership && $membership->remaining_sessions > 0) {
-                $membership->decrement('remaining_sessions', $validated['bookingQuantity']);
-                if ($membership->remaining_sessions <= 0) {
-                    $membership->update(['status' => 'completed']);
+            if (! $this->bookingIsFree) {
+                if ($membership->remaining_sessions > 0) {
+                    $membership->decrement('remaining_sessions', $validated['bookingQuantity']);
+                    if ($membership->remaining_sessions <= 0) {
+                        $membership->update(['status' => 'completed']);
+                    }
                 }
             }
-        }
+        });
 
         $this->membership->refresh();
         $message = $validated['bookingQuantity'] > 1
@@ -678,7 +683,7 @@ new #[Layout('layouts::admin')] class extends Component
 
                     <div>
                         <label for="bookingDate" class="block text-sm font-medium text-heading">Tanggal Booking</label>
-                        <input type="date" wire:model="bookingDate" id="bookingDate" class="mt-1 block w-full rounded-md border-default-medium shadow-sm focus:border-brand focus:ring-brand sm:text-sm bg-neutral-secondary-medium px-3 py-2">
+                        <input type="date" wire:model="bookingDate" id="bookingDate" max="{{ $membership->ptBookingEndDate() }}" class="mt-1 block w-full rounded-md border-default-medium shadow-sm focus:border-brand focus:ring-brand sm:text-sm bg-neutral-secondary-medium px-3 py-2">
                         @error('bookingDate') <span class="text-red-500 text-xs mt-1">{{ $message }}</span> @enderror
                     </div>
 

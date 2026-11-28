@@ -30,7 +30,7 @@
                     id="waivers.{{ $member->id }}.accepted" aria-required="{{ $required ? 'true' : 'false' }}"
                     aria-describedby="consent-error-{{ $member->id }}"
                     aria-invalid="{{ $errors->has('waivers.'.$member->id.'.accepted') ? 'true' : 'false' }}"
-                    class="mt-1 h-5 w-5 shrink-0 rounded border-gray-300 text-gray-900 focus:ring-gray-900">
+                    class="mt-1 grid h-5 w-5 shrink-0 appearance-none place-items-center rounded border border-gray-400 bg-[#fff]! text-brand! checked:bg-brand! checked:bg-none! checked:after:h-3 checked:after:w-1.5 checked:after:-translate-y-px checked:after:rotate-45 checked:after:border-r-2 checked:after:border-b-2 checked:after:border-gray-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-yellow-700">
                 <span>{{ $records[$member->id]['consent_label'] ?? \App\MembershipWaiverTerms::CONSENT_LABEL }}</span>
             </label>
             @error('waivers.'.$member->id.'.accepted') <p id="consent-error-{{ $member->id }}" role="alert" class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror

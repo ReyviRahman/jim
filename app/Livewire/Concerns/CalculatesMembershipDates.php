@@ -35,9 +35,9 @@ trait CalculatesMembershipDates
 
     protected function validateMembershipDates(): void
     {
-        if (! $this->is_active || $this->payment_type === 'partial') {
-            $this->syncMembershipDates();
+        $this->syncMembershipDates();
 
+        if (! $this->is_active || $this->payment_type === 'partial') {
             return;
         }
 

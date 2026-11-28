@@ -47,9 +47,13 @@
                 'cancelled' => 'Dibatalkan', default => ucfirst($membership->status),
             };
         @endphp
-        <section class="member-detail-membership" wire:key="membership-{{ $membership->id }}" aria-label="Paket {{ $loop->remaining + 1 }}">
+        <section id="membership-{{ $membership->id }}" class="member-detail-membership scroll-mt-20" wire:key="membership-{{ $membership->id }}" aria-label="Paket {{ $loop->remaining + 1 }}">
             <div class="member-detail-package-heading">
-                <h3>Riwayat Paket #{{ $membership->id }}</h3>
+                <h3>Riwayat Paket #{{ $membership->id }}
+                    @if ($membership->is_renewal)
+                        <span class="member-detail-status">Renewal</span>
+                    @endif
+                </h3>
                 <span>{{ $statusLabel }}</span>
             </div>
             <div class="member-detail-summary">

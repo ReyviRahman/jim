@@ -813,7 +813,7 @@ new #[Layout('layouts::admin')] class extends Component
                         </div>
 
                         {{-- 3. DURASI PROGRAM (SEKARANG BERDAMPINGAN: MULAI, BERAKHIR, DURASI) --}}
-                        <div class="md:col-span-2" {{ !$this->is_active ? 'style=display:none' : '' }}>
+                        <div class="md:col-span-2">
                             <h6 class="text-sm font-semibold text-heading mb-3">Durasi Program & Tanggal Aktif</h6>
                             <div class="grid gap-4 md:grid-cols-3 bg-gray-50 p-4 rounded border border-gray-200">
                                 
@@ -827,19 +827,17 @@ new #[Layout('layouts::admin')] class extends Component
                                 
                                 {{-- Tanggal Berakhir (Menyesuaikan dengan tipe pendaftaran) --}}
                                 @if(in_array($registration_type, ['membership', 'visit', 'bundle_pt_membership']))
-                                <div class="{{ !$this->is_active ? 'hidden' : '' }}">
+                                <div>
                                     <label for="membership_end_date" class="block mb-2.5 text-sm font-medium text-heading">Tanggal Berakhir Gym</label>
-                                    <input type="date" id="membership_end_date" wire:model.live="membership_end_date" class="bg-white border border-default-medium text-heading text-sm rounded-md focus:ring-brand focus:border-brand block w-full px-3 py-2.5 shadow-xs">
-                                    <p class="mt-1.5 text-xs text-brand-strong font-medium">{{ $this->getFormattedDate($membership_end_date) }}</p>
+                                    <output id="membership_end_date" class="block text-sm font-semibold text-heading">{{ $this->getFormattedDate($membership_end_date) ?: ($is_active ? 'Pilih paket Gym dan tanggal mulai.' : 'Menunggu aktivasi') }}</output>
                                     @error('membership_end_date') <span role="alert" class="text-red-500 text-xs mt-1 block">{{ $message }}</span> @enderror
                                 </div>
                                 @endif
 
                                 @if(in_array($registration_type, ['pt', 'bundle_pt_membership']))
-                                <div class="{{ !$this->is_active ? 'hidden' : '' }}">
+                                <div>
                                     <label for="pt_end_date" class="block mb-2.5 text-sm font-medium text-heading">Berakhir Sesi PT</label>
-                                    <input type="date" id="pt_end_date" wire:model.live="pt_end_date" class="bg-white border border-default-medium text-heading text-sm rounded-md focus:ring-brand focus:border-brand block w-full px-3 py-2.5 shadow-xs">
-                                    <p class="mt-1.5 text-xs text-brand-strong font-medium">{{ $this->getFormattedDate($pt_end_date) }}</p>
+                                    <output id="pt_end_date" class="block text-sm font-semibold text-heading">{{ $this->getFormattedDate($pt_end_date) ?: ($is_active ? 'Pilih paket PT dan tanggal mulai.' : 'Menunggu aktivasi') }}</output>
                                     @error('pt_end_date') <span role="alert" class="text-red-500 text-xs mt-1 block">{{ $message }}</span> @enderror
                                 </div>
                                 @endif

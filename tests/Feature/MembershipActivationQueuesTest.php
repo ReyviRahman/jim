@@ -63,7 +63,7 @@ class MembershipActivationQueuesTest extends TestCase
 
             $membership->refresh();
             $this->assertSame($coach->id, $membership->pt_id);
-            $this->assertSame('2026-10-21', $membership->pt_end_date->toDateString());
+            $this->assertSame('2026-10-20', $membership->pt_end_date->toDateString());
             $this->assertSame(0, $page->get('memberships')->total());
         }
     }
@@ -87,8 +87,8 @@ class MembershipActivationQueuesTest extends TestCase
         $this->assertSame('active', $membership->status);
         $this->assertSame('2026-09-21', $membership->start_date->toDateString());
         $this->assertSame($type === 'pt' ? $coach->id : null, $membership->pt_id);
-        $this->assertSame($type === 'pt' ? '2026-09-21' : '2027-02-01', $membership->pt_end_date->toDateString());
-        $this->assertSame($type === 'pt' ? '2027-01-01' : '2026-09-21', $membership->membership_end_date->toDateString());
+        $this->assertSame($type === 'pt' ? '2026-10-20' : '2027-02-01', $membership->pt_end_date->toDateString());
+        $this->assertSame($type === 'pt' ? '2027-01-01' : '2026-10-20', $membership->membership_end_date->toDateString());
     }
 
     #[DataProvider('types')]
@@ -217,26 +217,30 @@ class MembershipActivationQueuesTest extends TestCase
     }
 
     #[DataProvider('types')]
-    public function test_activation_dates_follow_master_and_save_edited_end_date(string $type): void
+    public function test_activation_dates_follow_master_and_save_current_master_end_date(string $type): void
     {
         $membership = $this->membership($type);
         $package = $type === 'pt' ? $membership->ptPackage : $membership->gymPackage;
+        foreach ([0 => '2 bulan', 2 => '2 bulan 2 hari', 10 => '2 bulan 10 hari'] as $days => $label) {
+            $package->update(['duration_months' => 2, 'duration_weeks' => 0, 'duration_days' => $days]);
+            Livewire::test($this->queueComponent($type))->call('openModal', $membership->id)
+                ->assertSeeHtml("Durasi paket: {$label}</p>");
+        }
         $package->update(['duration_months' => 1, 'duration_weeks' => 2, 'duration_days' => 1]);
         $page = Livewire::test($this->queueComponent($type))->call('openModal', $membership->id)
             ->assertSet('startDate', today()->toDateString())
-            ->assertSee('wire:model="endDate"', false)
+            ->assertSeeHtml('<output id="endDate"')
             ->set('startDate', '2026-12-20')->assertSet('endDate', '2027-02-02')
             ->set('startDate', '2028-02-01')->assertSet('endDate', '2028-03-16')
             ->set('startDate', '')->assertSet('endDate', '')
-            ->set('startDate', '2026-10-01')->assertSet('endDate', '2026-11-14');
+            ->set('startDate', '2026-10-01')->assertSet('endDate', '2026-11-14')->assertSee('2026-11-14');
         $package->update(['duration_months' => 0, 'duration_weeks' => 0, 'duration_days' => 7]);
         if ($type === 'pt') {
             $page->set('selectedCoachId', User::factory()->create(['role' => 'pt', 'is_active' => true])->id);
         }
-        $page->set('endDate', '2026-09-30')->call('aktivatekan')->assertHasErrors('endDate');
         $page->set('endDate', '2099-01-01')->call('aktivatekan')->assertHasNoErrors();
         $membership->refresh();
-        $this->assertSame('2099-01-01', ($type === 'pt' ? $membership->pt_end_date : $membership->membership_end_date)->toDateString());
+        $this->assertSame('2026-10-07', ($type === 'pt' ? $membership->pt_end_date : $membership->membership_end_date)->toDateString());
     }
 
     #[DataProvider('types')]
@@ -250,7 +254,7 @@ class MembershipActivationQueuesTest extends TestCase
         if ($type === 'pt') {
             $page->set('selectedCoachId', User::factory()->create(['role' => 'pt', 'is_active' => true])->id);
         }
-        $page->call('aktivatekan')->assertHasErrors('endDate');
+        $page->call('aktivatekan')->assertHasErrors('membership');
         $this->assertFalse($membership->fresh()->is_active);
     }
 
