@@ -220,7 +220,7 @@ class EmployeeAttendanceMonthTest extends TestCase
     {
         $admin = User::factory()->create(['role' => 'admin', 'name' => 'Hidden Manager']);
         $coach = User::factory()->create(['role' => 'head_coach', 'name' => 'Hidden Role Coach']);
-        $emailCoach = User::factory()->create(['role' => 'pt', 'email' => strtolower(User::HEAD_COACH_EMAIL), 'name' => 'Hidden Email Coach']);
+        $emailCoach = User::factory()->create(['role' => 'pt', 'is_head_coach' => true, 'name' => 'Hidden Email Coach']);
         $employee = User::factory()->create(['role' => 'pt', 'name' => 'Visible Trainer']);
         foreach ([$admin, $coach, $emailCoach, $employee] as $user) {
             AttendanceEmployee::factory()->create(['user_id' => $user->id]);

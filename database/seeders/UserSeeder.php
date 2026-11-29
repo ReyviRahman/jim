@@ -39,9 +39,9 @@ class UserSeeder extends Seeder
             'email_verified_at' => now(),
         ]);
 
-        User::create([
+        $headCoach = new User([
             'name' => 'Head Coach',
-            'email' => User::HEAD_COACH_EMAIL,
+            'email' => 'HeadcoachFG@gmail.com',
             'password' => Hash::make('zavier123'),
             'role' => 'pt',
             'shift' => null,
@@ -55,6 +55,9 @@ class UserSeeder extends Seeder
             'is_active' => true,
             'email_verified_at' => now(),
         ]);
+
+        $headCoach->is_head_coach = true;
+        $headCoach->save();
 
         User::create([
             'name' => 'Dewi',

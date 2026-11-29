@@ -40,7 +40,7 @@ class ProfileManagementTest extends TestCase
         }
 
         $headCoach = $this->createProfileUser([
-            'email' => User::HEAD_COACH_EMAIL,
+            'is_head_coach' => true,
             'role' => 'pt',
         ]);
 

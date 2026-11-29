@@ -130,12 +130,12 @@ class MembershipPackageDurationTest extends TestCase
         $pt = $this->package(['type' => 'pt', 'pt_sessions' => 8]);
         $coach = User::factory()->create(['role' => 'pt']);
         $form->set('registration_type', 'pt')->set('pt_package_id', $pt->id)
-            ->set('start_date', '2026-10-01')->assertDontSeeHtml('id="pt_id"')
+            ->set('start_date', '2026-10-01')->assertSeeHtml('id="pt_id" disabled')->assertSee('Head Coach akan menentukan di PT Onboarding.')
             ->set('has_addon', 'no')->set('pt_id', $coach->id)->call('save')->assertHasNoErrors();
         $membership = Membership::awaitingPtOnboarding()->sole();
         $this->assertNull($membership->pt_id);
         Livewire::withQueryParams(['users' => [$membership->user_id]])->test('pages::dashboard.admin.membership.paket')
-            ->set('registration_type', 'pt')->assertSeeHtml('id="pt_id"');
+            ->set('registration_type', 'pt')->assertSeeHtml('id="pt_id"')->assertDontSeeHtml('id="pt_id" disabled');
     }
 
     #[DataProvider('forms')]

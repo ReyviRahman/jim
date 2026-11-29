@@ -37,6 +37,12 @@ new #[Layout('layouts::admin')] class extends Component
         abort_unless(auth()->check() && (in_array(auth()->user()->role, ['admin', 'kasir_gym'], true) || auth()->user()->isHeadCoach()), 403);
     }
 
+    #[Computed]
+    public function canAssignCoach(): bool
+    {
+        return auth()->user()->role === 'admin' || auth()->user()->isHeadCoach();
+    }
+
     private function membershipQuery(): Builder
     {
         return Membership::query()->awaitingPtOnboarding();
@@ -52,6 +58,7 @@ new #[Layout('layouts::admin')] class extends Component
         abort_unless($this->membershipQuery()->whereKey($membershipId)->exists(), 404);
         $this->closeModal();
         $this->selectedMembershipId = $membershipId;
+        $this->selectedCoachId = $this->selectedMembership->pt_id;
         $this->showModal = true;
         $this->startDate = today()->toDateString();
         $this->updatedStartDate();
@@ -98,6 +105,10 @@ new #[Layout('layouts::admin')] class extends Component
             $membership = $this->membershipQuery()->lockForUpdate()->find($this->selectedMembershipId);
             if (! $membership) {
                 throw ValidationException::withMessages(['membership' => 'Paket sudah berubah atau tidak lagi tersedia untuk aktivasi. Muat ulang daftar.']);
+            }
+
+            if (! $this->canAssignCoach) {
+                abort_unless($membership->pt_id !== null && (int) $validated['selectedCoachId'] === (int) $membership->pt_id, 403);
             }
 
             $coach = User::where('role', 'pt')->where('is_active', true)
@@ -336,13 +347,16 @@ new #[Layout('layouts::admin')] class extends Component
                         @endif
                         <div>
                             <label for="selectedCoachId" class="block text-sm font-medium text-heading mb-1">Coach</label>
-                            <select id="selectedCoachId" wire:model="selectedCoachId" required
+                            <select id="selectedCoachId" @disabled(! $this->canAssignCoach) wire:model="selectedCoachId" required
                                 class="w-full px-3 py-2 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs">
                                 <option value="">-- Pilih Coach --</option>
                                 @foreach ($this->trainers as $trainer)
                                     <option value="{{ $trainer->id }}">{{ $trainer->name }}</option>
                                 @endforeach
                             </select>
+                            @unless($this->canAssignCoach)
+                                <p class="mt-1 text-sm text-body">Hanya akun Head Coach yang bisa menentukan Coach</p>
+                            @endunless
                             @error('selectedCoachId') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
                         </div>
                         <div>
@@ -360,7 +374,7 @@ new #[Layout('layouts::admin')] class extends Component
                     <div class="p-6 border-t border-default-medium flex gap-3 justify-end">
                         <button type="button" wire:click="closeModal"
                             class="px-4 py-2 text-heading bg-neutral-secondary-medium border border-default-medium rounded-md hover:bg-neutral-secondary-strong font-medium text-sm">Batal</button>
-                        <button type="submit" wire:loading.attr="disabled" wire:target="aktivatekan"
+                        <button type="submit" @disabled(! $this->canAssignCoach && ! $this->selectedMembership?->pt_id) wire:loading.attr="disabled" wire:target="aktivatekan"
                             class="px-4 py-2 text-black bg-brand hover:bg-brand-strong rounded-md font-semibold text-sm disabled:opacity-50">Aktivasi PT</button>
                     </div>
                 </form>

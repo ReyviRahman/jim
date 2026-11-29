@@ -12,12 +12,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Support\Str;
 
 class User extends Authenticatable
 {
-    public const HEAD_COACH_EMAIL = 'HeadcoachFG@gmail.com';
-
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, SoftDeletes;
 
@@ -39,6 +36,7 @@ class User extends Authenticatable
     {
         return [
             'is_sales_online' => 'boolean',
+            'is_head_coach' => 'boolean',
             'shift' => 'integer',
             'email_verified_at' => 'datetime',
             'joined_at' => 'date',
@@ -48,7 +46,7 @@ class User extends Authenticatable
 
     public function isHeadCoach(): bool
     {
-        return Str::lower($this->email) === Str::lower(self::HEAD_COACH_EMAIL);
+        return $this->role === 'pt' && $this->is_head_coach;
     }
 
     public function dashboardRoute(): string
@@ -88,7 +86,7 @@ class User extends Authenticatable
     {
         return $query->whereNotIn('role', ['member', 'admin', 'head_coach'])
             ->where('is_active', true)->where('is_sales_online', false)
-            ->whereRaw('LOWER(email) != ?', [Str::lower(self::HEAD_COACH_EMAIL)])
+            ->where('is_head_coach', false)
             ->when(trim($search) !== '', fn (Builder $query) => $query->where('name', 'like', '%'.trim($search).'%'));
     }
 

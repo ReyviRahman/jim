@@ -52,6 +52,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     #[Validate('required|boolean')]
     public $is_sales_online = false;
+    public bool $is_head_coach = false;
 
     protected function rules(): array
     {
@@ -82,6 +83,7 @@ new #[Layout('layouts::admin')] class extends Component
     {
         $this->validate();
 
+        abort_if($this->is_head_coach && auth()->user()?->role !== 'admin', 403);
         $photoPath = null;
         if ($this->photo) {
             $photoPath = $this->photo->store('profile-photos', 'public');
@@ -113,7 +115,9 @@ new #[Layout('layouts::admin')] class extends Component
             $userData['password'] = Hash::make($this->password);
         }
 
-        User::create($userData);
+        $user = new User($userData);
+        $user->is_head_coach = $this->role === 'pt' && $this->is_head_coach;
+        $user->save();
 
         session()->flash('success', 'Akun berhasil dibuat!');
         return $this->redirectRoute('admin.akun.admin.index', navigate: true);
@@ -129,6 +133,12 @@ new #[Layout('layouts::admin')] class extends Component
     @endif
     <h1 class="text-3xl text-center font-semibold mb-6">Buat Akun</h1>
     <form wire:submit="store">
+        @if ($role === 'pt' && auth()->user()?->role === 'admin')
+            <label class="mb-6 flex items-center gap-3 text-sm font-semibold">
+                <input type="checkbox" wire:model="is_head_coach" class="h-4 w-4 rounded border-gray-300">
+                Head Coach
+            </label>
+        @endif
         @if ($role === 'sales')
         <div class="mb-6 rounded-lg border border-gray-200 p-4" wire:key="sales-online-option">
             <label for="is_sales_online" class="flex items-center gap-3 text-sm font-semibold">

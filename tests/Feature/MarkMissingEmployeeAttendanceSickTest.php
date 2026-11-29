@@ -80,7 +80,7 @@ class MarkMissingEmployeeAttendanceSickTest extends TestCase
         foreach (['pt', 'kasir_gym', 'kasir_minum', 'sales', 'cleaning_service'] as $role) {
             $this->employee(['role' => $role]);
         }
-        foreach ([['role' => 'admin'], ['role' => 'member'], ['role' => 'head_coach'], ['is_active' => false], ['role' => 'sales', 'is_sales_online' => true], ['email' => User::HEAD_COACH_EMAIL]] as $attributes) {
+        foreach ([['role' => 'admin'], ['role' => 'member'], ['role' => 'head_coach'], ['is_active' => false], ['role' => 'sales', 'is_sales_online' => true], ['is_head_coach' => true]] as $attributes) {
             $this->employee($attributes);
         }
         $expected = User::query()->forEmployeeAttendance()->orderBy('id')->pluck('id')->all();

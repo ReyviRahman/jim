@@ -18,7 +18,6 @@ class EnsureUserRole
             return redirect()->route('login');
         }
 
-        // Token head_coach mewakili akun khusus berbasis email, bukan role database.
         $allowedRoles = array_diff($roles, ['head_coach']);
         $hasHeadCoachAccess = in_array('head_coach', $roles, true) && $user->isHeadCoach();
 

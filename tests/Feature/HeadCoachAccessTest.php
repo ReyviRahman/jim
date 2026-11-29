@@ -14,11 +14,19 @@ class HeadCoachAccessTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_head_coach_identity_is_based_on_email_case_insensitively(): void
+    public function test_head_coach_identity_survives_email_changes_and_can_be_granted_independently(): void
     {
-        $headCoach = User::factory()->headCoach()->make([
+        $headCoach = User::factory()->headCoach()->create([
             'email' => 'HEADCOACHFG@GMAIL.COM',
         ]);
+        $headCoach->update(['email' => 'frans-new@example.test']);
+        $other = User::factory()->headCoach()->create();
+        $oldEmail = User::factory()->create(['role' => 'pt', 'email' => 'HeadcoachFG@gmail.com']);
+        $this->assertFalse($oldEmail->isHeadCoach());
+        $other->is_head_coach = false;
+        $other->save();
+        $this->assertFalse($other->fresh()->isHeadCoach());
+        $this->assertTrue($headCoach->fresh()->isHeadCoach());
         $legacyRoleUser = User::factory()->make([
             'email' => 'legacy-head-coach@example.com',
             'role' => 'head_coach',
@@ -26,6 +34,36 @@ class HeadCoachAccessTest extends TestCase
 
         $this->assertTrue($headCoach->isHeadCoach());
         $this->assertFalse($legacyRoleUser->isHeadCoach());
+    }
+
+    public function test_only_admin_manages_head_coach_designations_on_staff_forms(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $actor = User::factory()->headCoach()->create();
+        $form = Livewire::actingAs($actor)->test('pages::dashboard.admin.akun.admin.create')
+            ->set('role', 'pt')->assertDontSeeHtml('wire:model="is_head_coach"')
+            ->set('name', 'Trainer Baru')->set('age', 27)->set('phone', '08123456789')
+            ->set('alamat', 'Alamat trainer')->set('email', 'new-trainer@example.test')
+            ->set('password', 'password')->set('is_head_coach', true);
+        $form->call('store')->assertForbidden();
+        $this->assertDatabaseMissing('users', ['email' => 'new-trainer@example.test']);
+
+        Livewire::actingAs($admin)->test('pages::dashboard.admin.akun.admin.create')
+            ->set('role', 'pt')->assertSeeHtml('wire:model="is_head_coach"')
+            ->set('name', 'Trainer Baru')->set('age', 27)->set('phone', '08123456789')
+            ->set('alamat', 'Alamat trainer')->set('email', 'new-trainer@example.test')
+            ->set('password', 'password')->set('is_head_coach', true)->call('store')->assertHasNoErrors();
+        $target = User::where('email', 'new-trainer@example.test')->firstOrFail();
+        $this->assertTrue($target->isHeadCoach());
+
+        Livewire::actingAs($actor)->test('pages::dashboard.admin.akun.admin.edit', ['user' => $target])
+            ->set('role', 'sales')->call('update')->assertForbidden();
+        Livewire::actingAs($actor)->test('pages::dashboard.admin.akun.admin.edit', ['user' => $target])
+            ->set('is_head_coach', false)->call('update')->assertForbidden();
+        Livewire::actingAs($admin)->test('pages::dashboard.admin.akun.admin.edit', ['user' => $target])
+            ->set('role', 'sales')->call('update')->assertHasNoErrors();
+        $this->assertFalse($target->fresh()->is_head_coach);
+        $this->assertTrue($actor->fresh()->isHeadCoach());
     }
 
     public function test_designated_head_coach_can_access_pt_and_head_coach_routes(): void
@@ -177,10 +215,10 @@ class HeadCoachAccessTest extends TestCase
 
     public function test_head_coach_is_redirected_to_head_coach_dashboard_after_login(): void
     {
-        User::factory()->headCoach()->create();
+        $headCoach = User::factory()->headCoach()->create();
 
         Livewire::test('pages::login')
-            ->set('email', User::HEAD_COACH_EMAIL)
+            ->set('email', $headCoach->email)
             ->set('password', 'password')
             ->call('login')
             ->assertRedirect(route('admin.cicilan.index'));
@@ -208,7 +246,7 @@ class HeadCoachAccessTest extends TestCase
             ->assertRedirect(route('home'));
     }
 
-    public function test_pt_schedule_is_auto_approved_only_for_head_coach_email(): void
+    public function test_pt_schedule_is_auto_approved_only_for_head_coaches(): void
     {
         $headCoach = User::factory()->headCoach()->create();
         $headCoachMembership = $this->createPtMembership();

@@ -44,6 +44,24 @@ class MembershipActivationQueuesTest extends TestCase
         $this->assertSame([$withoutCoach->id, $withoutEndDate->id, $withPackage->id, $activePt->id, $pt->id], Livewire::test($this->queueComponent('pt'))->get('memberships')->pluck('id')->all());
     }
 
+    public function test_cashier_cannot_assign_an_onboarding_coach_but_head_coach_can(): void
+    {
+        $membership = $this->membership('pt');
+        $coach = User::factory()->create(['role' => 'pt', 'is_active' => true]);
+        Livewire::actingAs(User::factory()->create(['role' => 'kasir_gym']))
+            ->test($this->queueComponent('pt'))->call('openModal', $membership->id)
+            ->assertSeeHtml('id="selectedCoachId" disabled')
+            ->assertSee('Hanya akun Head Coach yang bisa menentukan Coach')
+            ->set('selectedCoachId', $coach->id)->call('aktivatekan')->assertForbidden();
+        $this->assertNull($membership->fresh()->pt_id);
+
+        Livewire::actingAs(User::factory()->headCoach()->create())
+            ->test($this->queueComponent('pt'))->call('openModal', $membership->id)
+            ->assertDontSeeHtml('id="selectedCoachId" disabled')
+            ->set('selectedCoachId', $coach->id)->call('aktivatekan')->assertHasNoErrors();
+        $this->assertSame($coach->id, $membership->fresh()->pt_id);
+    }
+
     public function test_pt_with_only_coach_or_end_date_can_be_activated(): void
     {
         $coach = User::factory()->create(['role' => 'pt', 'is_active' => true]);

@@ -21,7 +21,7 @@ class ImpersonationTest extends TestCase
         $target = User::factory()->create([
             'role' => $role,
             'is_active' => true,
-            ...($headCoach ? ['email' => User::HEAD_COACH_EMAIL] : []),
+            ...($headCoach ? ['is_head_coach' => true] : []),
         ]);
         $adminToken = $admin->remember_token;
         $targetToken = $target->remember_token;

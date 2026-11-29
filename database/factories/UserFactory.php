@@ -52,7 +52,7 @@ class UserFactory extends Factory
     public function headCoach(): static
     {
         return $this->state(fn (array $attributes) => [
-            'email' => User::HEAD_COACH_EMAIL,
+            'is_head_coach' => true,
             'role' => 'pt',
         ]);
     }
