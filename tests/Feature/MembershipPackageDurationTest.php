@@ -247,6 +247,23 @@ class MembershipPackageDurationTest extends TestCase
         $this->assertSame($expected, app(MembershipDates::class)->renewalStartDate($membership));
     }
 
+    public function test_edit_recalculates_each_end_date_when_start_changes(): void
+    {
+        [, $gym, , , $membership] = $this->membershipForm(true);
+        $gym->update(['duration_months' => 2]);
+        $pt = $this->package(['type' => 'pt', 'duration_months' => 0, 'duration_weeks' => 2]);
+        $membership->update(['type' => 'bundle_pt_membership', 'pt_package_id' => $pt->id]);
+
+        Livewire::actingAs(User::factory()->create(['role' => 'admin']))
+            ->test('pages::dashboard.admin.membership.edit', ['id' => $membership->id])
+            ->set('start_date', '2026-12-01')
+            ->assertSet('membership_end_date', '2027-01-29')
+            ->assertSet('pt_end_date', '2026-12-14')
+            ->set('start_date', '2026-12-02')
+            ->assertSet('membership_end_date', '2027-01-30')
+            ->assertSet('pt_end_date', '2026-12-15');
+    }
+
     public function test_renewal_initializes_from_old_end_without_changing_previous_package(): void
     {
         $this->travelTo(now()->setDate(2026, 9, 30));

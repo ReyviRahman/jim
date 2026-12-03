@@ -5,6 +5,7 @@ namespace App\Livewire\Admin;
 use App\Actions\StoreCompressedPaymentProof;
 use App\Actions\StoreMembershipWaivers;
 use App\Actions\BuildMembershipWaiverData;
+use App\MembershipDates;
 use App\Models\GymPackage;
 use App\Models\Membership as MembershipModel;
 use App\Models\MembershipTransaction;
@@ -436,13 +437,15 @@ new #[Layout('layouts::admin')] class extends Component
             $this->calculateTotalPaid();
         }
 
-        if ($property === 'start_date' && $this->start_date) {
-            if ($this->registration_type === 'visit') {
-                $this->membership_end_date = $this->start_date;
-            } else {
-                $this->membership_end_date = Carbon::parse($this->start_date)->addDays(29)->format('Y-m-d');
+        if (in_array($property, ['start_date', 'gym_package_id', 'pt_package_id', 'registration_type'], true)) {
+            $this->membership_end_date = null;
+            $this->pt_end_date = null;
+
+            if ($this->is_active && $this->start_date) {
+                $gym = $this->gym_package_id ? GymPackage::find($this->gym_package_id) : null;
+                $pt = $this->pt_package_id ? GymPackage::find($this->pt_package_id) : null;
+                $this->fill(app(MembershipDates::class)->endDates($this->start_date, $gym, $pt));
             }
-            $this->pt_end_date = Carbon::parse($this->start_date)->addDays(29)->format('Y-m-d');
         }
 
         if ($property === 'payment_type') {
