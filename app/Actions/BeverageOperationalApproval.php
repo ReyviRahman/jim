@@ -99,7 +99,7 @@ final class BeverageOperationalApproval
                 $runningSubtotal += $subtotal;
                 $share = (int) floor($request->deposit_amount * $runningSubtotal / max(1, $request->total)) - $allocated;
                 $allocated += $share;
-                BeverageSale::create([
+                $sale = BeverageSale::create([
                     'operational_request_id' => $request->id, 'beverage_id' => $item->beverage_id,
                     'nama_produk' => $item->nama_produk, 'nama_staff' => $request->nama_staff,
                     'waktu_transaksi' => $request->requested_at, 'shift' => $request->shift,
@@ -108,8 +108,8 @@ final class BeverageOperationalApproval
                     'is_lunas' => true, 'deposit_beverage_id' => $deposit?->id,
                     'deposit_amount' => $deposit ? $share : null, 'nama_penghutang' => $deposit?->nama_pelanggan,
                 ]);
+                $impact->apply(collect([$item->beverage_id => $item->jumlah_beli]), $date, -1, 'operational', 'sale:'.$sale->id, $admin->id);
             }
-            $impact->apply($quantities, $date, -1);
             if ($deposit) {
                 $remaining = $deposit->sisa_nominal - $request->deposit_amount;
                 $deposit->update(['sisa_nominal' => $remaining, 'is_used' => $remaining === 0]);

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\BeverageOperationalApproval;
+use App\Actions\BeverageStockLedger;
 use App\Models\Beverage;
 use App\Models\BeverageSale;
 use App\Models\DepositBeverage;
@@ -10,6 +11,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Validation\ValidationException;
 
 class BeverageApiController extends Controller
 {
@@ -51,12 +53,22 @@ class BeverageApiController extends Controller
         abort_unless(in_array($request->user()->role, ['admin', 'kasir_gym', 'kasir_minum'], true), 403);
         $request->validate([
             'keterangan_bayar' => ['required', 'in:cash,tf_bca_qris,hutang,deposit,operasional'],
+            'checkout_id' => ['nullable', 'uuid'],
             'secondary_payment_method' => ['nullable', 'in:cash,tf_bca_qris,hutang,operasional'],
         ]);
         if ($request->keterangan_bayar === 'operasional' || ($request->keterangan_bayar === 'deposit' && $request->secondary_payment_method === 'operasional')) {
             $input = $request->all();
             $input['selected_products'] = json_decode($request->input('selected_products', '[]'), true);
-            $approval = app(BeverageOperationalApproval::class)->submit($request->user(), $input);
+            $approval = DB::transaction(function () use ($request, $input) {
+                if (! $this->claimCheckout($request)) {
+                    return null;
+                }
+
+                return app(BeverageOperationalApproval::class)->submit($request->user(), $input);
+            }, 3);
+            if (! $approval) {
+                return back()->with('success', 'Transaksi sudah diterima.');
+            }
 
             return back()->with('success', $approval->status === 'approved'
                 ? 'Transaksi Operasional disetujui dan dicatat.'
@@ -105,6 +117,11 @@ class BeverageApiController extends Controller
             $namaPenghutangForProducts = null;
 
             if ($keteranganBayar === 'deposit') {
+                if ($request->filled('checkout_id') && DB::table('beverage_checkout_requests')
+                    ->where('id', $request->checkout_id)->where('user_id', $request->user()->id)->exists()) {
+                    return back()->with('success', 'Transaksi sudah diterima.');
+                }
+
                 if (empty($request->selected_deposit_id)) {
                     Session::flash('error', 'Pilih deposit yang akan digunakan.');
 
@@ -167,6 +184,9 @@ class BeverageApiController extends Controller
                 $namaPenghutangForProducts = $deposit->nama_pelanggan;
             }
 
+            if (! $this->claimCheckout($request)) {
+                return back()->with('success', 'Transaksi sudah diterima.');
+            }
             $firstSale = null;
             $isSplitDeposit = $keteranganBayar === 'deposit' && $depositUsed > 0 && $remainingTotal > 0;
             $allocatedDeposit = 0;
@@ -211,9 +231,18 @@ class BeverageApiController extends Controller
                 }
 
                 $beverage = Beverage::query()->lockForUpdate()->find($item['beverage_id']);
-                $beverage->update([
-                    'stok_sekarang' => $beverage->stok_sekarang - $item['jumlah_beli'],
-                ]);
+                if (! $beverage || (int) $item['jumlah_beli'] < 1 || $beverage->stok_sekarang < $item['jumlah_beli']) {
+                    throw ValidationException::withMessages(['stock' => 'Jumlah atau stok produk tidak mencukupi.']);
+                }
+                if ($beverage->usesStockLedger()) {
+                    $ledger = new BeverageStockLedger;
+                    $ledger->post($beverage, $tanggal->toDateString(), -(int) $item['jumlah_beli'], 'sale', 'sale:'.$sale->id);
+                    if ($tanggal->toDateString() < now('Asia/Jakarta')->toDateString()) {
+                        $ledger->verify($beverage, $tanggal->toDateString());
+                    }
+                } else {
+                    $beverage->decrement('stok_sekarang', $item['jumlah_beli']);
+                }
             }
 
             if ($keteranganBayar === 'cash' && $request->save_change_as_deposit) {
@@ -267,5 +296,12 @@ class BeverageApiController extends Controller
 
             return redirect()->back();
         }, 3);
+    }
+
+    private function claimCheckout(Request $request): bool
+    {
+        return ! $request->filled('checkout_id') || DB::table('beverage_checkout_requests')->insertOrIgnore([
+            'id' => $request->checkout_id, 'user_id' => $request->user()->id,
+        ]) === 1;
     }
 }

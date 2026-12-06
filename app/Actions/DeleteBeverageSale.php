@@ -37,7 +37,7 @@ final class DeleteBeverageSale
                 return $preview;
             }
             if ($preview['stock_affecting']) {
-                $this->impact->apply(collect([$context['sale']->beverage_id => $context['sale']->jumlah_beli]), $preview['date'], 1);
+                $this->impact->apply(collect([$context['sale']->beverage_id => $context['sale']->jumlah_beli]), $preview['date'], 1, $context['sale']->keterangan_bayar === 'operasional' ? 'operational' : 'sale', 'sale:'.$id.':cancel');
             }
             foreach ($preview['deposit_returns'] as $refund) {
                 $context['deposits']->get($refund['id'])->update(['sisa_nominal' => $refund['after'], 'is_used' => $refund['after'] <= 0]);

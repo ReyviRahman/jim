@@ -27,7 +27,8 @@ class CreateKeepPtBookings
 
     /**
      * @param  array<string, string>  $dayTimes
-     * @return array{created_count: int, capacity: int, stop_reason: null|'invalid_membership'|'invalid_pattern'|'no_capacity'|'pt_end_date'}
+     * @param  array<string, mixed>|null  $confirmedPreview
+     * @return array{preview?: array<string, mixed>, created_count: int, capacity: int, stop_reason: null|'invalid_membership'|'invalid_pattern'|'no_capacity'|'pt_end_date'}
      */
     public function execute(
         int $membershipId,
@@ -36,8 +37,10 @@ class CreateKeepPtBookings
         array $dayTimes,
         string $status,
         string $studioType,
+        bool $previewOnly = false,
+        ?array $confirmedPreview = null,
     ): array {
-        return app(PtStudioBooking::class)->transaction($studioType, function () use ($membershipId, $ptId, $weekStart, $dayTimes, $status, $studioType): array {
+        return app(PtStudioBooking::class)->transaction($studioType, function () use ($membershipId, $ptId, $weekStart, $dayTimes, $status, $studioType, $previewOnly, $confirmedPreview): array {
             $membership = Membership::query()
                 ->bookableByAdmin()
                 ->lockForUpdate()
@@ -56,7 +59,7 @@ class CreateKeepPtBookings
                 return $this->result(stopReason: 'invalid_pattern');
             }
 
-            User::query()->lockForUpdate()->findOrFail($ptId, ['id']);
+            $coach = User::query()->lockForUpdate()->findOrFail($ptId, ['id', 'name']);
 
             $activeBookings = PtBooking::query()
                 ->whereBelongsTo($membership)
@@ -64,10 +67,7 @@ class CreateKeepPtBookings
                 ->where('attendance', 'not_yet')
                 ->get(['booking_date', 'booking_time', 'is_free']);
 
-            $reservedSessions = $activeBookings
-                ->where('is_free', false)
-                ->count();
-            $capacity = max(0, (int) $membership->remaining_sessions - $reservedSessions);
+            $capacity = $membership->availableBookingSessions();
 
             if ($capacity === 0) {
                 return $this->result(capacity: 0, stopReason: 'no_capacity');
@@ -82,10 +82,10 @@ class CreateKeepPtBookings
 
             $currentWeekStart = Carbon::parse($weekStart->toDateString(), config('app.timezone'))->startOfDay();
             $expiresAt = $membership->hasRenewalSuccessor() ? null : $membership->pt_end_date?->copy()->endOfDay();
-            $createdCount = 0;
-            $stopReason = null;
+            $eligible = [];
+            $expired = [];
 
-            while ($createdCount < $capacity) {
+            while (count($eligible) + count($expired) < $capacity) {
                 foreach ($orderedDayTimes as $day => $time) {
                     $candidate = Carbon::createFromFormat(
                         'Y-m-d H:i',
@@ -93,46 +93,29 @@ class CreateKeepPtBookings
                         config('app.timezone'),
                     );
 
-                    if ($expiresAt && $candidate->isAfter($expiresAt)) {
-                        $stopReason = 'pt_end_date';
-
-                        break 2;
-                    }
-
                     $bookingKey = $this->bookingKey($candidate->toDateString(), $candidate->format('H:i:s'));
 
                     if (isset($activeBookingKeys[$bookingKey])) {
                         continue;
                     }
 
-                    $conflict = $this->schedule->overlappingBookings($ptId, $candidate)
-                        ->orderBy('booking_time')->lockForUpdate()->first(['booking_time']);
+                    if ($expiresAt && $candidate->isAfter($expiresAt)) {
+                        $expired[] = $candidate->toDateTimeString();
+                    } else {
+                        $conflict = $this->schedule->overlappingBookings($ptId, $candidate)
+                            ->orderBy('booking_time')->lockForUpdate()->first(['booking_time']);
 
-                    if ($conflict) {
-                        throw ValidationException::withMessages([
-                            'insertDayTimes.'.$day => 'Jadwal Keep '.$candidate->format('d/m/Y H:i').' bentrok dengan sesi coach pukul '.$conflict->booking_time->format('H:i').'. Pilih jam lain.',
-                        ]);
+                        if ($conflict) {
+                            throw ValidationException::withMessages([
+                                'insertDayTimes.'.$day => 'Jadwal Keep '.$candidate->format('d/m/Y H:i').' bentrok dengan sesi coach pukul '.$conflict->booking_time->format('H:i').'. Pilih jam lain.',
+                            ]);
+                        }
+
+                        app(PtStudioBooking::class)->validate($membership, $studioType, $candidate);
+                        $eligible[] = $candidate->toDateTimeString();
                     }
 
-                    app(PtStudioBooking::class)->validate($membership, $studioType, $candidate);
-
-                    PtBooking::create([
-                        'studio_type' => $studioType,
-                        'membership_id' => $membership->id,
-                        'member_id' => $membership->user_id,
-                        'pt_id' => $ptId,
-                        'booking_date' => $candidate->toDateString(),
-                        'booking_time' => $candidate->format('H:i:s'),
-                        'status' => $status,
-                        'type' => 'keep',
-                        'attendance' => 'not_yet',
-                        'is_free' => false,
-                    ]);
-
-                    $activeBookingKeys[$bookingKey] = true;
-                    $createdCount++;
-
-                    if ($createdCount === $capacity) {
+                    if (count($eligible) + count($expired) === $capacity) {
                         break 2;
                     }
                 }
@@ -140,7 +123,40 @@ class CreateKeepPtBookings
                 $currentWeekStart->addWeek();
             }
 
-            return $this->result($createdCount, $capacity, $stopReason);
+            $preview = [
+                'membership_id' => $membership->id,
+                'pt_id' => $ptId,
+                'member' => $membership->user?->name,
+                'coach' => $coach->name,
+                'end_date' => $membership->pt_end_date?->toDateString(),
+                'studio' => $studioType,
+                'status' => $status,
+                'eligible' => $eligible,
+                'expired' => $expired,
+            ];
+            $stopReason = $expired === [] ? null : 'pt_end_date';
+            if ($previewOnly || ($confirmedPreview !== null && $confirmedPreview !== $preview)) {
+                return $this->result(capacity: $capacity, stopReason: $stopReason) + ['preview' => $preview];
+            }
+
+            foreach ($eligible as $slot) {
+                $candidate = Carbon::parse($slot);
+                PtBooking::create([
+                    'studio_type' => $studioType,
+                    'membership_id' => $membership->id,
+                    'member_id' => $membership->user_id,
+                    'pt_id' => $ptId,
+                    'booking_date' => $candidate->toDateString(),
+                    'booking_time' => $candidate->format('H:i:s'),
+                    'status' => $status,
+                    'type' => 'keep',
+                    'attendance' => 'not_yet',
+                    'is_free' => false,
+                ]);
+
+            }
+
+            return $this->result(count($eligible), $capacity, $stopReason);
         });
     }
 

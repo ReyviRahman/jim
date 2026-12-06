@@ -191,7 +191,7 @@ class PtStudioBookingTest extends TestCase
 
     public function test_keep_saves_one_choice_for_the_entire_series(): void
     {
-        $membership = $this->membership(['remaining_sessions' => 3]);
+        $membership = $this->membership(['total_sessions' => 3]);
         $result = app(CreateKeepPtBookings::class)->execute($membership->id, $membership->pt_id, Carbon::parse('2026-09-21'), ['selasa' => '09:00'], 'pending', 'private_studio');
         $this->assertSame(3, $result['created_count']);
         $this->assertSame(3, $membership->ptBookings()->where('studio_type', 'private_studio')->count());

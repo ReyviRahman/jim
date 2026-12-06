@@ -2,7 +2,10 @@
 
 namespace App\Livewire\Pages\Dashboard\Admin\Beverages;
 
+use App\Actions\BeverageStockLedger;
 use App\Models\Beverage;
+use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use App\Models\BeverageRestock;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
@@ -11,6 +14,9 @@ use Livewire\WithPagination;
 new #[Layout('layouts::admin')] class extends Component
 {
     use WithPagination;
+
+    #[Locked]
+    public string $entryToken;
 
     public $searchProduct = '';
 
@@ -32,6 +38,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function mount()
     {
+        $this->entryToken = (string) Str::uuid();
         $this->tanggal = date('Y-m-d');
         $this->start_date = date('Y-m-01');
         $this->end_date = date('Y-m-d');
@@ -54,6 +61,7 @@ new #[Layout('layouts::admin')] class extends Component
     {
         return \Illuminate\Support\Facades\DB::transaction(function () {
             $this->validate([
+                'tanggal' => 'required|date_format:Y-m-d|before_or_equal:today',
                 'beverage_id' => 'required',
                 'jumlah_tambah' => 'required|integer|min:1',
             ]);
@@ -64,9 +72,11 @@ new #[Layout('layouts::admin')] class extends Component
                 return;
             }
 
-            $newStokSekarang = $beverage->stok_sekarang + $this->jumlah_tambah;
+            if ($beverage->usesStockLedger() && \Illuminate\Support\Facades\DB::table('beverage_stock_movements')->where('beverage_id', $beverage->id)->where('reference', 'like', 'restock:'.$this->entryToken.':%')->exists()) {
+                return;
+            }
 
-            BeverageRestock::create([
+            $restock = BeverageRestock::create([
                 'beverage_id' => $this->beverage_id,
                 'tanggal' => $this->tanggal,
                 'jumlah_tambah' => $this->jumlah_tambah,
@@ -74,9 +84,12 @@ new #[Layout('layouts::admin')] class extends Component
                 'keterangan' => $this->keterangan,
             ]);
 
-            $beverage->update([
-                'stok_sekarang' => $newStokSekarang,
-            ]);
+            if ($beverage->usesStockLedger()) {
+                (new BeverageStockLedger)->post($beverage, $this->tanggal, (int) $this->jumlah_tambah, 'restock', 'restock:'.$this->entryToken.':'.$restock->id);
+            } else {
+                $beverage->increment('stok_sekarang', $this->jumlah_tambah);
+            }
+            $this->entryToken = (string) Str::uuid();
 
             session()->flash('success', 'Stok berhasil ditambahkan.');
 
@@ -96,7 +109,12 @@ new #[Layout('layouts::admin')] class extends Component
             }
             if ($restock) {
                 $beverage = Beverage::query()->lockForUpdate()->find($restock->beverage_id);
-                if ($beverage) {
+                if ($beverage?->usesStockLedger()) {
+                    $ledger = new BeverageStockLedger;
+                    $date = $restock->tanggal->toDateString();
+                    $ledger->post($beverage, $date, -$restock->jumlah_tambah, 'restock', 'restock:'.$restock->id.':cancel');
+                    $ledger->verify($beverage, $date);
+                } elseif ($beverage) {
                     $beverage->update([
                         'stok_sekarang' => $beverage->stok_sekarang - $restock->jumlah_tambah,
                     ]);
@@ -143,11 +161,6 @@ new #[Layout('layouts::admin')] class extends Component
     public function update()
     {
         return \Illuminate\Support\Facades\DB::transaction(function () {
-            $this->validate([
-                'editingId' => 'required',
-                'edit_jumlah_tambah' => 'required|integer|min:1',
-            ]);
-
             $restock = BeverageRestock::query()->lockForUpdate()->find($this->editingId);
             if ($restock?->beverage_invoice_item_id) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['stock' => 'Stok ini berasal dari invoice. Gunakan halaman invoice untuk membatalkannya.']);
@@ -157,6 +170,14 @@ new #[Layout('layouts::admin')] class extends Component
                 return;
             }
 
+            $this->validate([
+                'edit_tanggal' => 'required|date_format:Y-m-d|before_or_equal:today',
+                'editingId' => 'required',
+                'edit_jumlah_tambah' => 'required|integer|min:1',
+            ]);
+
+            $oldDate = $restock->tanggal->toDateString();
+            $oldQuantity = $restock->jumlah_tambah;
             $selisih = $this->edit_jumlah_tambah - $restock->jumlah_tambah;
 
             $restock->update([
@@ -166,7 +187,13 @@ new #[Layout('layouts::admin')] class extends Component
             ]);
 
             $beverage = Beverage::query()->lockForUpdate()->find($restock->beverage_id);
-            if ($beverage) {
+            if ($beverage?->usesStockLedger() && ($selisih !== 0 || $oldDate !== $this->edit_tanggal)) {
+                $ledger = new BeverageStockLedger;
+                $ref = 'restock:'.$restock->id.':'.Str::uuid();
+                $ledger->post($beverage, $oldDate, -$oldQuantity, 'restock', $ref.':reverse');
+                $ledger->post($beverage, $this->edit_tanggal, (int) $this->edit_jumlah_tambah, 'restock', $ref);
+                $ledger->verify($beverage, min($oldDate, $this->edit_tanggal));
+            } elseif ($beverage && ! $beverage->usesStockLedger()) {
                 $beverage->update([
                     'stok_sekarang' => $beverage->stok_sekarang + $selisih,
                 ]);

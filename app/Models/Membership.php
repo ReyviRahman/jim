@@ -155,16 +155,26 @@ class Membership extends Model
 
     public function scopeBookableByAdmin(Builder $query): Builder
     {
-        return $query->where('remaining_sessions', '>', 0)
-            ->whereNotNull('pt_package_id')
+        return $query->whereNotNull('pt_package_id')
             ->whereNotNull('pt_id')
             ->where(function (Builder $query): void {
                 $query->where(function (Builder $active): void {
                     $active->where('status', 'active')->where('is_active', true);
                 })->orWhere(function (Builder $renewed): void {
-                    $renewed->withBookingRenewal();
+                    $renewed->whereIn('status', ['active', 'completed'])
+                        ->whereHas('renewalSuccessor', fn (Builder $successor): Builder => $successor->where('is_renewal', true));
                 });
             });
+    }
+
+    public function quotaBookings(): HasMany
+    {
+        return $this->ptBookings()->whereIn('status', ['pending', 'approved'])->where('is_free', false);
+    }
+
+    public function availableBookingSessions(): int
+    {
+        return max(0, (int) $this->total_sessions - ($this->quota_bookings_count ?? $this->quotaBookings()->count()));
     }
 
     public function admin(): BelongsTo

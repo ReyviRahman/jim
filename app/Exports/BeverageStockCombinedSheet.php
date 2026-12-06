@@ -2,10 +2,9 @@
 
 namespace App\Exports;
 
+use App\Actions\BeverageStockLedger;
 use App\Models\Beverage;
-use App\Models\BeverageRestock;
 use App\Models\BeverageSale;
-use App\Models\BeverageStokSnapshot;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
@@ -342,13 +341,10 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
                 $stockSectionStartRow = max($grandTotalCashRow + 1, $lastCashStaffRow) + 3;
                 $currentRow = $stockSectionStartRow;
 
-                $current = strtotime($this->startDate);
-                $end = strtotime($this->endDate);
-
                 $isFirstTable = true;
-
-                while ($current <= $end) {
-                    $date = date('Y-m-d', $current);
+                $report = (new BeverageStockLedger)->report($beverages, $this->startDate, $this->endDate);
+                foreach ($report as $date => $stockRows) {
+                    $current = strtotime($date);
                     $formattedDate = date('d/m/Y', $current);
 
                     if (! $isFirstTable) {
@@ -385,33 +381,13 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
                     $dataStartRow = $headerRow + 1;
                     $rowCursor = $dataStartRow;
                     foreach ($beverages as $beverage) {
-                        $stokAwal = BeverageStokSnapshot::where('beverage_id', $beverage->id)
-                            ->where('tipe', 'init')
-                            ->whereDate('tanggal', $date)
-                            ->sum('jumlah');
-
-                        $ditambahkan = BeverageRestock::where('beverage_id', $beverage->id)
-                            ->where('tipe', 'restock')
-                            ->whereDate('tanggal', $date)
-                            ->sum('jumlah_tambah');
-
-                        $terjual = BeverageSale::where('beverage_id', $beverage->id)
-                            ->whereNotIn('keterangan_bayar', ['deposit_hutang_cash', 'deposit_hutang_qris'])
-                            ->whereDate('waktu_transaksi', $date)
-                            ->sum('jumlah_beli');
-
-                        $jumlahStok = $stokAwal + $ditambahkan;
+                        $stock = $stockRows[$beverage->id];
+                        $stokAwal = $stock['open'];
+                        $stokAkhir = $stock['close'];
+                        $ditambahkan = $stock['added'];
+                        $terjual = $stock['sold'];
+                        $jumlahStok = $stokAwal === null ? null : $stokAwal + $ditambahkan;
                         $totalPenjualan = $terjual * $beverage->harga_jual;
-
-                        $isToday = $date === date('Y-m-d');
-                        if ($isToday) {
-                            $stokAkhir = $beverage->stok_sekarang;
-                        } else {
-                            $stokAkhir = BeverageStokSnapshot::where('beverage_id', $beverage->id)
-                                ->where('tipe', 'last')
-                                ->whereDate('tanggal', $date)
-                                ->sum('jumlah');
-                        }
 
                         $sheet->setCellValue('A'.$rowCursor, $beverage->nama_produk.($beverage->trashed() ? ' (Dihapus)' : ''));
                         $col = 2;
@@ -466,7 +442,6 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
                     }
 
                     $currentRow = $rowCursor;
-                    $current = strtotime('+1 day', $current);
                 }
 
                 // Set column widths for stock detail tables

@@ -124,7 +124,7 @@ final class SaveBeverageInvoice
                 }
                 $invoice->items()->whereNotIn('id', $kept)->delete();
                 if ($creating) {
-                    $this->impact->apply($quantities, $validated['tanggal_menerima'], 1);
+                    $this->impact->apply($quantities, $validated['tanggal_menerima'], 1, 'restock', 'invoice:'.$invoice->id);
                 }
 
                 return $invoice;

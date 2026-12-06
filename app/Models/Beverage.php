@@ -27,6 +27,11 @@ class Beverage extends Model
         ];
     }
 
+    public function usesStockLedger(): bool
+    {
+        return $this->ledger_start !== null && $this->ledger_start <= now('Asia/Jakarta')->toDateString();
+    }
+
     public function restocks(): HasMany
     {
         return $this->hasMany(BeverageRestock::class);

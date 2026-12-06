@@ -52,6 +52,9 @@ new #[Layout('layouts::admin')] class extends Component
 
     public $selectedBookingId = null;
 
+    #[\Livewire\Attributes\Locked]
+    public ?array $keepPreview = null;
+
     public $showInsertModal = false;
 
     public $showInsertErrorModal = false;
@@ -680,11 +683,13 @@ new #[Layout('layouts::admin')] class extends Component
         $this->showInsertErrorModal = false;
         $this->insertErrorMessage = '';
         $this->resetErrorBag();
+        $this->keepPreview = null;
         $this->showInsertModal = true;
     }
 
     public function closeInsertModal()
     {
+        $this->keepPreview = null;
         $this->showInsertModal = false;
         $this->insertMembershipId = null;
         $this->studioType = '';
@@ -711,7 +716,7 @@ new #[Layout('layouts::admin')] class extends Component
     private function showInsertCapacityError(): void
     {
         $this->resetValidation('insertBooking');
-        $this->insertErrorMessage = 'Semua sisa sesi membership sudah memiliki booking aktif.';
+        $this->insertErrorMessage = 'Kuota booking paket PT sudah habis.';
         $this->showInsertErrorModal = true;
     }
 
@@ -773,17 +778,18 @@ new #[Layout('layouts::admin')] class extends Component
         session()->flash('success', 'Booking berhasil dihapus.');
     }
 
-    public function selectMembership($id)
+    public function selectMembership(int $id): void
     {
+        $membership = Membership::query()->bookableByAdmin()->find($id);
+        if (! $membership || $this->insertMembershipWarning($membership) !== null) {
+            return;
+        }
+
         $this->insertMembershipId = $id;
         $this->studioType = '';
         $this->insertMembershipSearch = '';
 
-        $membership = Membership::find($id);
-
-        if ($membership && $membership->pt_id) {
-            $this->insertPtId = $membership->pt_id;
-        }
+        $this->insertPtId = $membership->pt_id;
 
         $this->resetErrorBag();
     }
@@ -791,16 +797,17 @@ new #[Layout('layouts::admin')] class extends Component
     #[Computed]
     public function filteredMemberships()
     {
-        $query = Membership::with(['user', 'ptPackage', 'personalTrainer'])
-            ->bookableByAdmin();
+        $query = Membership::with(['user', 'ptPackage', 'personalTrainer', 'renewalSuccessor'])->withCount('quotaBookings')
+            ->where(function ($options) {
+                $options->where(fn ($bookable) => $bookable->bookableByAdmin());
 
-        if ($this->insertType === 'fleksibel' && $this->insertDate) {
-            $query->where(function ($eligible) {
-                $eligible->whereNull('pt_end_date')
-                    ->orWhereDate('pt_end_date', '>=', $this->insertDate)
-                    ->orWhere(fn ($renewed) => $renewed->withBookingRenewal());
+                if ($this->insertDate) {
+                    $options->orWhere(fn ($expired) => $expired
+                        ->whereIn('status', ['active', 'completed'])
+                        ->whereNotNull('pt_package_id')->whereNotNull('pt_id')
+                        ->whereDate('pt_end_date', '<', $this->insertDate));
+                }
             });
-        }
 
         if (! empty($this->insertMembershipSearch)) {
             $search = '%'.$this->insertMembershipSearch.'%';
@@ -815,7 +822,48 @@ new #[Layout('layouts::admin')] class extends Component
             ->get();
     }
 
-    public function saveInsertBooking(CreateKeepPtBookings $createKeepPtBookings)
+    protected function insertMembershipWarning(Membership $membership): ?string
+    {
+        if ($membership->availableBookingSessions() === 0) {
+            return 'Kuota booking paket PT sudah habis.';
+        }
+
+        $renewed = in_array($membership->status, ['active', 'completed'], true) && $membership->hasRenewalSuccessor();
+        $endDate = $renewed ? null : $membership->pt_end_date?->toDateString();
+        $inactive = ($membership->status !== 'active' || ! $membership->is_active) && ! $renewed;
+
+        if (($this->insertType === 'fleksibel' || $inactive) && $endDate && $this->insertDate > $endDate) {
+            $session = Carbon::parse($this->insertDate)->locale('id')->isoFormat('D MMMM YYYY');
+            $expiry = $membership->pt_end_date->locale('id')->isoFormat('D MMMM YYYY');
+
+            return "Booking tidak bisa dibuat karena tanggal sesi {$session} melewati tanggal akhir PT {$expiry}.";
+        }
+
+        return $inactive ? 'Booking tidak bisa dibuat karena membership tidak aktif.' : null;
+    }
+
+    public function editKeepBooking(): void
+    {
+        $this->keepPreview = null;
+        $this->resetValidation();
+    }
+
+    public function confirmKeepBooking(CreateKeepPtBookings $createKeepPtBookings): void
+    {
+        if ($this->keepPreview !== null && $this->keepPreview['eligible'] !== [] && $this->insertType === 'keep') {
+            $confirmed = $this->keepPreview;
+            $this->keepPreview = null;
+            $this->processInsertBooking($createKeepPtBookings, $confirmed);
+        }
+    }
+
+    public function saveInsertBooking(CreateKeepPtBookings $createKeepPtBookings): void
+    {
+        $this->keepPreview = null;
+        $this->processInsertBooking($createKeepPtBookings, null);
+    }
+
+    private function processInsertBooking(CreateKeepPtBookings $createKeepPtBookings, ?array $confirmed): void
     {
         $rules = [
             'studioType' => ['required', Rule::in(['private_studio', 'regular'])],
@@ -888,7 +936,19 @@ new #[Layout('layouts::admin')] class extends Component
                 dayTimes: $dayTimes,
                 status: $status,
                 studioType: $this->studioType,
+                previewOnly: $confirmed === null,
+                confirmedPreview: $confirmed,
             );
+
+            if (isset($result['preview'])) {
+                $this->keepPreview = $result['preview'];
+
+                if ($confirmed !== null) {
+                    $this->addError('insertBooking', 'Jadwal berubah. Periksa kembali pratinjau sebelum menyimpan.');
+                }
+
+                return;
+            }
 
             if ($result['created_count'] === 0) {
                 if ($result['stop_reason'] === 'no_capacity') {
@@ -929,22 +989,13 @@ new #[Layout('layouts::admin')] class extends Component
                 return 'invalid_membership';
             }
 
-            $endDate = $membership->ptBookingEndDate();
+            $endDate = $membership->hasRenewalSuccessor() ? null : $membership->pt_end_date?->toDateString();
             if ($endDate !== null && $validated['insertDate'] > $endDate) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['insertDate' => 'Tanggal sesi melewati masa berlaku paket PT.']);
             }
 
-            if (! $validated['insertIsFree']) {
-                $reservedSessions = PtBooking::query()
-                    ->whereBelongsTo($membership)
-                    ->whereIn('status', ['pending', 'approved'])
-                    ->where('attendance', 'not_yet')
-                    ->where('is_free', false)
-                    ->count();
-
-                if ($reservedSessions >= $membership->remaining_sessions) {
-                    return 'no_capacity';
-                }
+            if ($membership->availableBookingSessions() === 0) {
+                return 'no_capacity';
             }
 
             app(PtStudioBooking::class)->validate($membership, $validated['studioType'], Carbon::parse($validated['insertDate'].' '.$validated['insertTime']));
@@ -1786,7 +1837,7 @@ new #[Layout('layouts::admin')] class extends Component
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" wire:click.self="closeInsertModal">
             <div class="bg-neutral-primary-soft rounded-lg shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto mx-4 p-6" @click.stop>
                 <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-lg font-semibold text-heading">Tambah Booking</h3>
+                    <h3 class="text-lg font-semibold text-heading">{{ $keepPreview === null ? 'Tambah Booking' : 'Pratinjau booking Keep' }}</h3>
                     <button type="button" wire:click="closeInsertModal" class="text-gray-400 hover:text-heading">
                         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
@@ -1798,20 +1849,53 @@ new #[Layout('layouts::admin')] class extends Component
                     </div>
                 @endif
 
+                @if($keepPreview !== null)
+                    <div class="space-y-4 text-sm text-body">
+                        <dl class="grid grid-cols-2 gap-2">
+                            <dt>Member</dt><dd>{{ $keepPreview['member'] }}</dd>
+                            <dt>Coach</dt><dd>{{ $keepPreview['coach'] }}</dd>
+                            <dt>Tanggal akhir PT</dt><dd>{{ $keepPreview['end_date'] ? \Carbon\Carbon::parse($keepPreview['end_date'])->locale('id')->isoFormat('D MMMM YYYY') : 'Belum ditentukan' }}</dd>
+                        </dl>
+                        @foreach(['eligible' => 'Akan disimpan', 'expired' => 'booking di bawah ini tidak akan tersimpan karena Melewati tanggal akhir PT'] as $group => $label)
+                            @continue($group === 'expired' && empty($keepPreview['expired']))
+                            <section>
+                                <h4 class="font-semibold text-heading">{{ $group === 'eligible' ? $label.' ('.count($keepPreview[$group]).')' : $label }}</h4>
+                                <ul class="divide-y divide-default">
+                                    @foreach($keepPreview[$group] as $slot)
+                                        <li class="py-1">{{ \Carbon\Carbon::parse($slot)->locale('id')->isoFormat('dddd, D MMMM YYYY [�] HH:mm') }}</li>
+                                    @endforeach
+                                </ul>
+                            </section>
+                        @endforeach
+                        @if(empty($keepPreview['eligible']))
+                            <p>Semua jadwal melewati tanggal akhir PT.</p>
+                        @endif
+                        <div class="flex gap-3">
+                            <button type="button" wire:click="editKeepBooking" class="flex-1 rounded-md bg-neutral-secondary-medium px-4 py-2">Kembali untuk mengubah</button>
+                            @if($keepPreview['eligible'])
+                                <button type="button" wire:click="confirmKeepBooking" wire:loading.attr="disabled" class="flex-1 rounded-md bg-brand px-4 py-2 font-medium text-black">Simpan {{ count($keepPreview['eligible']) }} booking</button>
+                            @endif
+                        </div>
+                    </div>
+                @else
                 <form wire:submit.prevent="saveInsertBooking" class="space-y-4">
                     <div>
                         <label class="block text-sm font-medium text-body mb-1">
                             Membership <span class="text-red-400">*</span>
                         </label>
 
+                        @php $membershipWarning = null; @endphp
                         @if($insertMembershipId)
-                            @php $selectedMembership = \App\Models\Membership::with(['user', 'personalTrainer'])->find($insertMembershipId); @endphp
+                            @php $selectedMembership = \App\Models\Membership::with(['user', 'personalTrainer', 'renewalSuccessor'])->withCount('quotaBookings')->find($insertMembershipId); @endphp
                             @if($selectedMembership)
                                 <div class="mb-2 p-2 bg-brand/10 border border-brand/30 rounded-md text-sm text-brand flex justify-between items-center">
-                                    <span>{{ $selectedMembership->user?->name ?? '-' }} — {{ $selectedMembership->personalTrainer?->name ?? '-' }} (Sisa: {{ $selectedMembership->remaining_sessions }} · Mulai: {{ $selectedMembership->start_date?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }} · Berakhir: {{ $selectedMembership->pt_end_date?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }})</span>
+                                    <span>{{ $selectedMembership->user?->name ?? '-' }} — {{ $selectedMembership->personalTrainer?->name ?? '-' }} (Sisa: {{ $selectedMembership->availableBookingSessions() }} · Mulai: {{ $selectedMembership->start_date?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }} · Berakhir: {{ $selectedMembership->pt_end_date?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }})</span>
                                     <button type="button" wire:click="$set('insertMembershipId', null)" class="text-brand hover:text-brand text-xs underline">Ganti</button>
                                 </div>
-                                @if($insertType === 'fleksibel')
+                                @php $membershipWarning = $this->insertMembershipWarning($selectedMembership); @endphp
+                                @if($membershipWarning)
+                                    <p role="status" class="text-sm text-red-300">{{ $membershipWarning }}</p>
+                                @elseif($insertType === 'fleksibel')
                                     @php $sessionNumber = $this->getMembershipSessionNumber($insertMembershipId); @endphp
                                     <div class="mt-1.5 text-xs text-body">
                                         Booking ini akan menjadi <span class="font-semibold text-heading">Sesi ke-{{ $sessionNumber }}</span>
@@ -1827,10 +1911,14 @@ new #[Layout('layouts::admin')] class extends Component
 
                             <div class="mt-1 border border-default rounded-md max-h-48 overflow-y-auto">
                                 @forelse($this->filteredMemberships as $membership)
-                                    <div wire:click="selectMembership({{ $membership->id }})"
-                                        class="cursor-pointer px-3 py-2 text-sm hover:bg-neutral-secondary-dark transition-colors border-b border-default last:border-0">
-                                        {{ $membership->user?->name ?? '-' }} — {{ $membership->personalTrainer?->name ?? '-' }} (Sisa: {{ $membership->remaining_sessions }} · Mulai: {{ $membership->start_date?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }} · Berakhir: {{ $membership->pt_end_date?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }})
-                                    </div>
+                                    @php $optionWarning = $this->insertMembershipWarning($membership); @endphp
+                                    <button type="button" wire:click="selectMembership({{ $membership->id }})" @disabled($optionWarning !== null)
+                                        class="block w-full px-3 py-2 text-left text-sm enabled:hover:bg-neutral-secondary-dark disabled:cursor-not-allowed disabled:opacity-60 transition-colors border-b border-default last:border-0">
+                                        {{ $membership->user?->name ?? '-' }} — {{ $membership->personalTrainer?->name ?? '-' }} (Sisa: {{ $membership->availableBookingSessions() }} · Mulai: {{ $membership->start_date?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }} · Berakhir: {{ $membership->pt_end_date?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }})
+                                        @if($optionWarning)
+                                            <span class="block text-xs text-red-300">{{ $optionWarning }}</span>
+                                        @endif
+                                    </button>
                                 @empty
                                     <div class="px-3 py-2 text-sm text-body">Tidak ada membership ditemukan.</div>
                                 @endforelse
@@ -1956,13 +2044,14 @@ new #[Layout('layouts::admin')] class extends Component
                             class="flex-1 px-4 py-2 text-sm font-medium text-body bg-neutral-secondary-medium rounded-md hover:bg-neutral-secondary-dark">
                             Batal
                         </button>
-                        <button type="submit" wire:loading.attr="disabled"
+                        <button type="submit" @disabled($membershipWarning !== null) wire:loading.attr="disabled"
                             class="flex-1 px-4 py-2 text-sm font-medium text-black bg-brand rounded-md hover:bg-brand-strong disabled:opacity-50">
-                            <span wire:loading.remove wire:target="saveInsertBooking">Simpan Booking</span>
-                            <span wire:loading wire:target="saveInsertBooking">Menyimpan...</span>
+                            <span wire:loading.remove wire:target="saveInsertBooking">{{ $insertType === 'keep' ? 'Lihat pratinjau' : 'Simpan Booking' }}</span>
+                            <span wire:loading wire:target="saveInsertBooking">Memproses...</span>
                         </button>
                     </div>
                 </form>
+                @endif
             </div>
         </div>
     @endif

@@ -31,6 +31,7 @@ class BeverageInvoiceConcurrencyTest extends TestCase
         $this->actingAs($user);
         $product = Beverage::factory()->create(['stok_sekarang' => 20]);
         $today = now('Asia/Jakarta')->toDateString();
+        $product->forceFill(['ledger_start' => $today, 'opening_balance' => 20])->save();
         $snapshot = BeverageStokSnapshot::create(['beverage_id' => $product->id, 'tanggal' => $today, 'tipe' => 'init', 'jumlah' => 20]);
         $invoice = app(SaveBeverageInvoice::class)->execute([
             'no_faktur' => 'CONCURRENT', 'tanggal_order' => $today, 'tanggal_menerima' => $today,
@@ -72,6 +73,7 @@ class BeverageInvoiceConcurrencyTest extends TestCase
             $this->assertStringContainsString('done', $process->getOutput());
             $this->assertSame(20, $product->refresh()->stok_sekarang);
             $this->assertSame(20, $snapshot->refresh()->jumlah);
+            $this->assertSame(2, DB::table('beverage_stock_movements')->where('beverage_id', $product->id)->count());
             $this->assertModelMissing($invoice);
         } finally {
             if (DB::transactionLevel() > 0) {
@@ -81,6 +83,7 @@ class BeverageInvoiceConcurrencyTest extends TestCase
             BeverageRestock::query()->where('beverage_id', $product->id)->delete();
             $invoice->items()->delete();
             $invoice->delete();
+            DB::table('beverage_stock_movements')->where('beverage_id', $product->id)->delete();
             $product->forceDelete();
             $user->delete();
         }

@@ -288,7 +288,7 @@ class AdminBookingAttendanceTest extends TestCase
         Carbon::setTestNow('2026-08-24 08:00:00');
 
         $admin = $this->createUser(['role' => 'admin']);
-        $membership = $this->createMembership(['remaining_sessions' => 5]);
+        $membership = $this->createMembership(['total_sessions' => 5]);
         $component = Livewire::actingAs($admin)
             ->test('pages::dashboard.admin.booking-jadwal.index')
             ->call('openInsertModal', 'senin', 9)
@@ -316,7 +316,7 @@ class AdminBookingAttendanceTest extends TestCase
     public function test_keep_reports_a_later_coach_conflict_and_saves_the_series_only_after_correction(): void
     {
         Carbon::setTestNow('2026-08-24 08:00:00');
-        $membership = $this->createMembership(['remaining_sessions' => 2]);
+        $membership = $this->createMembership(['total_sessions' => 2]);
         $other = $this->createMembership(['pt_id' => $membership->pt_id]);
         $this->createBookingForMembership($other, [
             'booking_date' => '2026-08-31',
@@ -344,7 +344,7 @@ class AdminBookingAttendanceTest extends TestCase
             'booking_date' => '2026-08-31',
             'booking_time' => '11:00:00',
         ]);
-        $component->set('insertDayTimes', ['senin' => '11:00'])->call('saveInsertBooking')->assertHasNoErrors();
+        $component->set('insertDayTimes', ['senin' => '11:00'])->call('saveInsertBooking')->call('confirmKeepBooking')->assertHasNoErrors();
         $this->assertSame(2, $membership->ptBookings()->count());
         $this->assertSame(2, PtBooking::whereDate('booking_date', '2026-08-31')
             ->where('booking_time', '11:00:00')->distinct()->count('pt_id'));
@@ -356,7 +356,7 @@ class AdminBookingAttendanceTest extends TestCase
 
         $headCoach = User::factory()->headCoach()->create();
         $membership = $this->createMembership([
-            'remaining_sessions' => 5,
+            'total_sessions' => 5,
             'pt_end_date' => '2026-10-31',
         ]);
 
@@ -372,6 +372,7 @@ class AdminBookingAttendanceTest extends TestCase
                 'selasa' => '22:00',
             ])
             ->set('studioType', 'regular')->call('saveInsertBooking')
+            ->call('confirmKeepBooking')
             ->assertSee('5 booking Keep berhasil ditambahkan.');
 
         $bookings = PtBooking::whereBelongsTo($membership)
@@ -404,7 +405,7 @@ class AdminBookingAttendanceTest extends TestCase
 
         $admin = $this->createUser(['role' => 'admin']);
         $membership = $this->createMembership([
-            'remaining_sessions' => 10,
+            'total_sessions' => 10,
             'pt_end_date' => '2026-10-31',
         ]);
 
@@ -421,6 +422,7 @@ class AdminBookingAttendanceTest extends TestCase
                 'rabu' => '09:00',
             ])
             ->set('studioType', 'regular')->call('saveInsertBooking')
+            ->call('confirmKeepBooking')
             ->assertSee('10 booking Keep berhasil ditambahkan.');
 
         $this->assertSame([
@@ -447,11 +449,11 @@ class AdminBookingAttendanceTest extends TestCase
 
         $admin = $this->createUser(['role' => 'admin']);
         $membership = $this->createMembership([
-            'remaining_sessions' => 10,
+            'total_sessions' => 10,
             'pt_end_date' => '2026-08-25',
         ]);
 
-        Livewire::actingAs($admin)
+        $page = Livewire::actingAs($admin)
             ->test('pages::dashboard.admin.booking-jadwal.index')
             ->set('dateFrom', '2026-08-24')
             ->set('dateTo', '2026-08-30')
@@ -466,6 +468,22 @@ class AdminBookingAttendanceTest extends TestCase
                 'rabu' => '09:00',
             ])
             ->set('studioType', 'regular')->call('saveInsertBooking')
+            ->assertSee('Akan disimpan (2)')
+            ->assertSee('booking di bawah ini tidak akan tersimpan karena Melewati tanggal akhir PT')
+            ->assertCount('keepPreview.expired', 8)
+            ->call('editKeepBooking')
+            ->assertSet('insertSelectedDays', ['senin', 'selasa', 'rabu'])
+            ->call('saveInsertBooking');
+        $this->assertSame(0, $membership->ptBookings()->count());
+
+        $membership->update(['total_sessions' => 4]);
+        $page->call('confirmKeepBooking')
+            ->assertSee('Jadwal berubah')
+            ->assertSee('booking di bawah ini tidak akan tersimpan karena Melewati tanggal akhir PT')
+            ->assertCount('keepPreview.expired', 2);
+        $this->assertSame(0, $membership->ptBookings()->count());
+
+        $page->call('confirmKeepBooking')
             ->assertSee('2 booking Keep berhasil ditambahkan sampai masa PT berakhir.');
 
         $this->assertSame([
@@ -484,7 +502,7 @@ class AdminBookingAttendanceTest extends TestCase
 
         $admin = $this->createUser(['role' => 'admin']);
         $membership = $this->createMembership([
-            'remaining_sessions' => 3,
+            'total_sessions' => 3,
             'pt_end_date' => '2026-08-23',
         ]);
 
@@ -497,7 +515,10 @@ class AdminBookingAttendanceTest extends TestCase
             ->set('insertSelectedDays', ['senin'])
             ->set('insertDayTimes', ['senin' => '09:00'])
             ->set('studioType', 'regular')->call('saveInsertBooking')
-            ->assertHasErrors('insertBooking')
+            ->assertSee('booking di bawah ini tidak akan tersimpan karena Melewati tanggal akhir PT')
+            ->assertCount('keepPreview.expired', 3)
+            ->assertDontSee('Simpan 0 booking')
+            ->call('confirmKeepBooking')
             ->assertSet('showInsertModal', true);
 
         $this->assertSame(0, PtBooking::whereBelongsTo($membership)->count());
@@ -509,7 +530,7 @@ class AdminBookingAttendanceTest extends TestCase
 
         $admin = $this->createUser(['role' => 'admin']);
         $membership = $this->createMembership([
-            'remaining_sessions' => 5,
+            'total_sessions' => 7,
             'pt_end_date' => '2026-10-31',
         ]);
 
@@ -550,6 +571,7 @@ class AdminBookingAttendanceTest extends TestCase
                 'selasa' => '10:00',
             ])
             ->set('studioType', 'regular')->call('saveInsertBooking')
+            ->call('confirmKeepBooking')
             ->assertSee('3 booking Keep berhasil ditambahkan.');
 
         $keepBookings = PtBooking::whereBelongsTo($membership)
@@ -575,7 +597,7 @@ class AdminBookingAttendanceTest extends TestCase
 
         $admin = $this->createUser(['role' => 'admin']);
         $membership = $this->createMembership([
-            'remaining_sessions' => 3,
+            'total_sessions' => 3,
             'pt_end_date' => '2026-10-31',
         ]);
         $component = Livewire::actingAs($admin)
@@ -593,6 +615,7 @@ class AdminBookingAttendanceTest extends TestCase
         $component
             ->set('insertIsFree', false)
             ->set('studioType', 'regular')->call('saveInsertBooking')
+            ->call('confirmKeepBooking')
             ->assertSee('3 booking Keep berhasil ditambahkan.')
             ->assertSet('showInsertModal', false)
             ->assertSet('insertSelectedDays', [])
@@ -609,7 +632,7 @@ class AdminBookingAttendanceTest extends TestCase
             ->assertHasNoErrors('insertBooking')
             ->assertSet('showInsertModal', true)
             ->assertSet('showInsertErrorModal', true)
-            ->assertSet('insertErrorMessage', 'Semua sisa sesi membership sudah memiliki booking aktif.')
+            ->assertSet('insertErrorMessage', 'Kuota booking paket PT sudah habis.')
             ->assertSet('insertMembershipId', $membership->id)
             ->assertSet('insertType', 'keep')
             ->assertSet('insertSelectedDays', ['senin'])
@@ -634,7 +657,7 @@ class AdminBookingAttendanceTest extends TestCase
             ->assertHasNoErrors('insertBooking')
             ->assertSet('showInsertModal', true)
             ->assertSet('showInsertErrorModal', true)
-            ->assertSet('insertErrorMessage', 'Semua sisa sesi membership sudah memiliki booking aktif.')
+            ->assertSet('insertErrorMessage', 'Kuota booking paket PT sudah habis.')
             ->assertSet('insertMembershipId', $membership->id)
             ->assertSet('insertType', 'fleksibel')
             ->assertSet('insertDate', '2026-08-25')

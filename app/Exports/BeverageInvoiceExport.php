@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Actions\BeverageStockLedger;
 use App\Models\Beverage;
 use App\Models\BeverageInvoice;
 use App\Models\BeverageRestock;
@@ -105,17 +106,21 @@ class BeverageInvoiceExport implements FromView, ShouldAutoSize, WithEvents
         }
 
         $products = Beverage::withTrashed()->whereKey($ids)->orderBy('nama_produk')->orderBy('id')->get();
+        $ledger = (new BeverageStockLedger)->period($products, $start, $end);
         $snapshots = BeverageStokSnapshot::query()->whereIn('beverage_id', $ids)
             ->where(function ($query) use ($start, $end) {
                 $query->where(fn ($query) => $query->where('tanggal', $start)->where('tipe', 'init'))
                     ->orWhere(fn ($query) => $query->where('tanggal', $end)->where('tipe', 'last'));
             })->get()->groupBy('beverage_id');
         $incoming = BeverageRestock::query()->whereIn('beverage_id', $ids)->where('tipe', 'restock')
-            ->whereBetween('tanggal', [$start, $end])->select('beverage_id')
+            ->whereBetween('tanggal', [$start, $end])
+            ->whereHas('beverage', fn ($query) => $query->withTrashed()->where(fn ($q) => $q->whereNull('ledger_start')->orWhereColumn('tanggal', '<', 'ledger_start')))
+            ->select('beverage_id')
             ->selectRaw('SUM(jumlah_tambah) as quantity')->groupBy('beverage_id')->pluck('quantity', 'beverage_id');
         $sales = BeverageSale::query()->whereIn('beverage_id', $ids)
             ->where('waktu_transaksi', '>=', CarbonImmutable::parse($start, 'Asia/Jakarta')->startOfDay())
             ->where('waktu_transaksi', '<', CarbonImmutable::parse($end, 'Asia/Jakarta')->addDay()->startOfDay())
+            ->whereHas('beverage', fn ($query) => $query->withTrashed()->where(fn ($q) => $q->whereNull('ledger_start')->orWhereColumn('waktu_transaksi', '<', 'ledger_start')))
             ->whereNull('parent_beverage_sale_id')
             ->whereNotIn('keterangan_bayar', ['pengeluaran_umum', 'deposit_hutang_cash', 'deposit_hutang_qris'])
             ->select('beverage_id')
@@ -128,9 +133,22 @@ class BeverageInvoiceExport implements FromView, ShouldAutoSize, WithEvents
             $productSnapshots = $snapshots->get($product->id, collect());
             $opening = $productSnapshots->firstWhere('tipe', 'init')?->jumlah;
             $closing = $endsToday ? $product->stok_sekarang : $productSnapshots->firstWhere('tipe', 'last')?->jumlah;
+            if ($closing === null && $product->created_at?->toDateString() <= $end && $product->ledger_start === CarbonImmutable::parse($end)->addDay()->toDateString()) {
+                $closing = $product->opening_balance ?? $product->stok_sekarang;
+            }
             $added = (int) $incoming->get($product->id, 0);
             $sold = (int) ($sales->get($product->id)?->sold ?? 0);
             $operational = (int) ($sales->get($product->id)?->operational ?? 0);
+            if (isset($ledger[$product->id]) && $end >= $product->ledger_start) {
+                $card = $ledger[$product->id];
+                if ($start >= $product->ledger_start) {
+                    $opening = $card['opening'];
+                }
+                $closing = $card['opening'] + $card['days']->sum('delta');
+                $added += $card['days']->sum('added');
+                $sold += $card['days']->sum('sold');
+                $operational += $card['days']->sum('operational');
+            }
             $available = $opening === null ? null : $opening + $added;
             $name = $product->nama_produk.($product->trashed() ? ' (Nonaktif)' : '');
             $summary['rows'][] = ['product_id' => $product->id, 'name' => $name, 'opening' => $opening, 'added' => $added, 'available' => $available, 'sold' => $sold, 'closing' => $closing, 'operational' => $operational, 'invoice_pcs' => $invoicePcs->get($product->id)];

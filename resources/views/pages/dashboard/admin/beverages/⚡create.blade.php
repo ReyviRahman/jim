@@ -3,7 +3,6 @@
 namespace App\Livewire\Pages\Dashboard\Admin\Beverages;
 
 use App\Models\Beverage;
-use App\Models\BeverageStokSnapshot;
 use Livewire\Component;
 use Livewire\Attributes\Validate;
 use Livewire\Attributes\Layout;
@@ -33,12 +32,7 @@ new #[Layout('layouts::admin')] class extends Component
                 'harga_jual' => $this->harga_jual,
                 'stok_sekarang' => $this->stok_awal ?: 0,
             ]);
-            BeverageStokSnapshot::create([
-                'beverage_id' => $beverage->id,
-                'tanggal' => now('Asia/Jakarta')->toDateString(),
-                'tipe' => 'init',
-                'jumlah' => $this->stok_awal ?: 0,
-            ]);
+            $beverage->forceFill(['ledger_start' => now('Asia/Jakarta')->toDateString(), 'opening_balance' => $beverage->stok_sekarang])->save();
         });
 
         session()->flash('success', 'Minuman berhasil ditambahkan.');

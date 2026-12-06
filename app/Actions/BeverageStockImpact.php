@@ -37,6 +37,8 @@ final class BeverageStockImpact
         hash_update($hash, $date.'|'.$today.'|'.$sign);
         $summary = [];
         $affectedCount = 0;
+        $ledger = new BeverageStockLedger;
+        $period = $ledger->period($products, $date, $today);
         foreach ($quantities->sortKeys() as $id => $quantity) {
             $product = $products->get($id);
             if (! $product) {
@@ -50,6 +52,27 @@ final class BeverageStockImpact
             hash_update($hash, json_encode([$id, $quantity, $product->stok_sekarang]));
             if ($after < 0) {
                 $addError($product->nama_produk.': stok sekarang akan menjadi '.$after.'.');
+            }
+            if ($product->usesStockLedger()) {
+                if ($error = $ledger->dateError($product, $date)) {
+                    $addError($error);
+
+                    continue;
+                }
+                $balance = $period[$id]['opening'] + $delta;
+                $days = $period[$id]['days'];
+                if (! $days->has($date) && $balance < 0) {
+                    $addError($product->nama_produk.': saldo akhir '.$date.' akan negatif.');
+                }
+                foreach ($days as $day => $movement) {
+                    $balance += $movement->delta;
+                    hash_update($hash, json_encode([$day, $balance, $movement->revision]));
+                    if ($balance < 0) {
+                        $addError($product->nama_produk.': saldo akhir '.$day.' akan negatif.');
+                    }
+                }
+
+                continue;
             }
             $required = [];
             for ($day = CarbonImmutable::parse($date); $day->toDateString() <= $today; $day = $day->addDay()) {
@@ -83,6 +106,7 @@ final class BeverageStockImpact
     public function snapshots(array $ids, string $date): Builder
     {
         return BeverageStokSnapshot::query()->whereIn('beverage_id', $ids)
+            ->whereHas('beverage', fn ($query) => $query->withTrashed()->where(fn ($q) => $q->whereNull('ledger_start')->orWhere('ledger_start', '>', now('Asia/Jakarta')->toDateString())))
             ->where(function (Builder $query) use ($date): void {
                 $query->where('tanggal', '>', $date)
                     ->orWhere(fn (Builder $query) => $query->where('tanggal', $date)->where('tipe', 'last'));
@@ -90,9 +114,15 @@ final class BeverageStockImpact
     }
 
     /** @param Collection<int, int> $quantities */
-    public function apply(Collection $quantities, string $date, int $sign): void
+    public function apply(Collection $quantities, string $date, int $sign, string $kind, string $reference, ?int $actor = null): void
     {
         foreach ($quantities->sortKeys() as $id => $quantity) {
+            $product = Beverage::withTrashed()->lockForUpdate()->findOrFail($id);
+            if ($product->usesStockLedger()) {
+                (new BeverageStockLedger)->post($product, $date, $quantity * $sign, $kind, $reference, actor: $actor);
+
+                continue;
+            }
             Beverage::withTrashed()->whereKey($id)->increment('stok_sekarang', $quantity * $sign);
             $this->snapshots([$id], $date)->increment('jumlah', $quantity * $sign);
         }

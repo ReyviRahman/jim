@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\Request;
 new #[Layout('layouts::admin')] class extends Component
 {
     use \Livewire\WithPagination;
+    #[\Livewire\Attributes\Locked]
+    public string $checkoutId;
+
     public $searchProduct = '';
     public $selectedProducts = [];
     public $shift = '';
@@ -68,6 +71,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function mount()
     {
+        $this->checkoutId = (string) \Illuminate\Support\Str::uuid();
         if (request()->query('approval') === 'pending') {
             $this->approvalStatus = 'pending';
             $this->resetPage(pageName: 'approvalPage');
@@ -152,6 +156,7 @@ new #[Layout('layouts::admin')] class extends Component
     public function processSale()
     {
         $request = \Illuminate\Http\Request::create('/admin/beverages/pos/process', 'POST', [
+            'checkout_id' => $this->checkoutId,
             'selected_products' => json_encode($this->selectedProducts),
             'keterangan_bayar' => $this->keterangan_bayar,
             'nama_staff' => auth()->user()->name,
@@ -528,6 +533,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     <form id="pos-form" action="{{ route('admin.beverages.pos.process') }}" method="POST">
         @csrf
+                <input type="hidden" name="checkout_id" value="{{ $checkoutId }}">
         <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
             <div class="min-w-0 xl:col-span-2 bg-neutral-primary-soft shadow-xs rounded-md border border-default">
                 <div class="p-4 border-b border-default-medium">

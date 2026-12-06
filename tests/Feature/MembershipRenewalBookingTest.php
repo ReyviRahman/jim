@@ -63,8 +63,13 @@ class MembershipRenewalBookingTest extends TestCase
         [$old, $renewal] = $this->memberships(['status' => 'active', 'is_active' => true]);
         $page = $this->page($old);
         $renewal->update(['is_renewal' => false]);
-        $this->assertNotContains($old->id, $page->get('filteredMemberships')->modelKeys());
-        $page->call('saveInsertBooking')->assertHasErrors('insertDate');
+        $page->set('insertMembershipId', null)->set('insertMembershipSearch', $old->user->name)
+            ->assertSeeHtml('wire:click="selectMembership('.$old->id.')" disabled')
+            ->assertSee('Booking tidak bisa dibuat karena tanggal sesi 19 Oktober 2026 melewati tanggal akhir PT 1 Oktober 2026.');
+        $this->assertContains($old->id, $page->get('filteredMemberships')->modelKeys());
+        $page->call('selectMembership', $old->id)->assertSet('insertMembershipId', null)
+            ->set('insertMembershipId', $old->id)->set('studioType', 'regular')
+            ->call('saveInsertBooking')->assertHasErrors('insertDate');
 
         $detail = Livewire::actingAs($this->headCoach)->test('pages::dashboard.admin.sesi-pt.membership-detail', ['membership' => $old])
             ->set('bookingPtId', $old->pt_id)->set('bookingTime', '09:00')->set('bookingDate', '2026-10-02');
@@ -86,14 +91,10 @@ class MembershipRenewalBookingTest extends TestCase
     public static function invalidPackages(): array
     {
         return [
-            'zero' => [['remaining_sessions' => 0]],
-            'null' => [['remaining_sessions' => null]],
-            'negative' => [['remaining_sessions' => -1]],
             'pending' => [['status' => 'pending']],
             'rejected' => [['status' => 'rejected']],
             'no coach' => [['pt_id' => null]],
             'no pt package' => [['pt_package_id' => null]],
-            'no successor' => [['renewal_from' => null]],
         ];
     }
 
@@ -106,6 +107,29 @@ class MembershipRenewalBookingTest extends TestCase
         $page->call('saveInsertBooking')->assertHasErrors('insertBooking');
         $result = app(CreateKeepPtBookings::class)->execute($old->id, (int) $page->get('insertPtId'), today(), ['senin' => '09:00'], 'approved', 'regular');
         $this->assertSame('invalid_membership', $result['stop_reason']);
+        $this->assertDatabaseCount('pt_bookings', 0);
+    }
+
+    public function test_booking_quota_uses_created_paid_bookings_even_when_session_balance_is_zero(): void
+    {
+        [$old] = $this->memberships(['remaining_sessions' => 0, 'total_sessions' => 1]);
+        $page = $this->page($old)->assertSee('Sisa: 1');
+        $page->set('insertIsFree', true)->call('saveInsertBooking')->assertHasNoErrors();
+        $this->page($old)->assertSee('Sisa: 1')->set('insertTime', '11:00')->call('saveInsertBooking')->assertHasNoErrors();
+        $this->page($old)->set('insertMembershipId', null)->assertSee('Sisa: 0')
+            ->assertSeeHtml('wire:click="selectMembership('.$old->id.')" disabled')
+            ->call('selectMembership', $old->id)->assertSet('insertMembershipId', null);
+    }
+
+    public function test_completed_expired_package_is_visible_but_blocked_in_both_modes(): void
+    {
+        [$old] = $this->memberships(['renewal_from' => null]);
+        $page = $this->page($old);
+        $this->assertContains($old->id, $page->get('filteredMemberships')->modelKeys());
+        $page->assertSee('Booking tidak bisa dibuat')->call('saveInsertBooking')->assertHasErrors('insertBooking')
+            ->set('insertType', 'keep')->set('insertSelectedDays', ['senin'])
+            ->set('insertDayTimes', ['senin' => '09:00'])->assertSee('Booking tidak bisa dibuat')
+            ->call('saveInsertBooking')->assertHasErrors('insertBooking')->assertSet('keepPreview', null);
         $this->assertDatabaseCount('pt_bookings', 0);
     }
 
@@ -130,7 +154,9 @@ class MembershipRenewalBookingTest extends TestCase
             ->assertSet('insertWeekStart', '2026-10-19')
             ->set('insertSelectedDays', ['senin'])
             ->set('insertDayTimes', ['senin' => '09:00'])
-            ->call('saveInsertBooking')->assertHasNoErrors();
+            ->call('saveInsertBooking')->assertDontSee('booking di bawah ini tidak akan tersimpan karena Melewati tanggal akhir PT')
+            ->assertCount('keepPreview.expired', 0)
+            ->call('confirmKeepBooking')->assertHasNoErrors();
 
         $this->assertSame(['2026-10-19', '2026-10-26', '2026-11-02'],
             PtBooking::whereBelongsTo($old)->orderBy('booking_date')->get()->map(fn (PtBooking $booking): string => $booking->booking_date->toDateString())->all());
@@ -175,7 +201,7 @@ class MembershipRenewalBookingTest extends TestCase
             'base_price' => 300000, 'price_paid' => 300000, 'total_paid' => 300000,
             'payment_status' => 'paid', 'status' => 'completed', 'is_active' => false,
             'start_date' => '2026-09-01', 'pt_end_date' => '2026-10-01',
-            'membership_end_date' => '2026-10-01', 'remaining_sessions' => 3, 'total_sessions' => 10,
+            'membership_end_date' => '2026-10-01', 'remaining_sessions' => 3, 'total_sessions' => 3,
         ]);
         $renewal = Membership::create([
             'user_id' => $old->user_id, 'type' => 'membership', 'is_renewal' => true,

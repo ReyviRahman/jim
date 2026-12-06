@@ -357,7 +357,8 @@ class BeverageInvoiceStockTest extends TestCase
         $data['tanggal_menerima'] = '2026-09-23';
         app(SaveBeverageInvoice::class)->execute($data);
         $this->assertSame(12, $product->refresh()->stok_sekarang);
-        $this->assertSame(0, $this->balance($product, '2026-09-23', 'init'));
+        $this->assertSame(0, $product->opening_balance);
+        $this->assertDatabaseCount('beverage_stock_movements', 1);
     }
 
     public function test_database_failure_rolls_back_posting_and_cleans_image(): void

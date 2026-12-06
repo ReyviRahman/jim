@@ -54,7 +54,7 @@ final class CancelBeverageInvoice
             }
             if ($invoice->stock_posted_at) {
                 $quantities = $invoice->items()->get()->groupBy('beverage_id')->map(fn ($items) => (int) $items->sum('total_pcs'));
-                $this->impact->apply($quantities, $invoice->tanggal_menerima->toDateString(), -1);
+                $this->impact->apply($quantities, $invoice->tanggal_menerima->toDateString(), -1, 'restock', 'invoice:'.$invoice->id.':cancel');
                 BeverageRestock::query()->whereIn('beverage_invoice_item_id', $invoice->items()->select('id'))->delete();
             }
             $image = $invoice->image_path;

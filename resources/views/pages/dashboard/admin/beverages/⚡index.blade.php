@@ -4,9 +4,7 @@ namespace App\Livewire\Pages\Dashboard\Admin\Beverages;
 
 use App\Exports\BeverageStockExport;
 use App\Models\Beverage;
-use App\Models\BeverageRestock;
-use App\Models\BeverageSale;
-use App\Models\BeverageStokSnapshot;
+use App\Actions\BeverageStockLedger;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 use Livewire\WithPagination;
@@ -19,8 +17,6 @@ new #[Layout('layouts::admin')] class extends Component
     public $search = '';
     public $start_date = '';
     public $statusFilter = 'active';
-    public $editingStokAwalId = null;
-    public $editingStokAwalValue = 0;
     public $isAdmin = false;
     public $showExportModal = false;
     public $exportStartDate = '';
@@ -35,72 +31,6 @@ new #[Layout('layouts::admin')] class extends Component
     public function updatingStatusFilter()
     {
         $this->resetPage();
-    }
-
-    public function editStokAwal($id)
-    {
-        $beverage = Beverage::withTrashed()->find($id);
-        if (!$beverage) {
-            session()->flash('error', 'Produk tidak ditemukan.');
-            return;
-        }
-
-        $snapshot = BeverageStokSnapshot::where('beverage_id', $id)
-            ->where('tipe', 'init')
-            ->when($this->start_date, fn($q) => $q->whereDate('tanggal', $this->start_date))
-            ->first();
-
-        $this->editingStokAwalId = $id;
-        $this->editingStokAwalValue = $snapshot ? $snapshot->jumlah : 0;
-    }
-
-    public function saveStokAwal($id)
-    {
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($id) {
-            $beverage = Beverage::withTrashed()->lockForUpdate()->find($id);
-            if (!$beverage) {
-                session()->flash('error', 'Produk tidak ditemukan.');
-                return;
-            }
-
-            $validated = $this->validate([
-                'editingStokAwalValue' => 'required|integer|min:0',
-            ]);
-
-            $snapshot = BeverageStokSnapshot::where('beverage_id', $id)
-                ->where('tipe', 'init')
-                ->when($this->start_date, fn($q) => $q->whereDate('tanggal', $this->start_date))
-                ->first();
-
-            $stokAwalLama = $snapshot ? $snapshot->jumlah : 0;
-            $selisih = $this->editingStokAwalValue - $stokAwalLama;
-
-            $stokSekarangBaru = $beverage->stok_sekarang + $selisih;
-            if ($stokSekarangBaru < 0) {
-                session()->flash('error', 'Stok tidak boleh negatif. Stok sekarang: ' . $beverage->stok_sekarang);
-                return;
-            }
-
-            BeverageStokSnapshot::updateOrCreate(
-                ['beverage_id' => $id, 'tanggal' => $this->start_date, 'tipe' => 'init'],
-                ['jumlah' => $this->editingStokAwalValue]
-            );
-
-            $beverage->update([
-                'stok_sekarang' => $stokSekarangBaru,
-            ]);
-
-            $this->editingStokAwalId = null;
-            $this->editingStokAwalValue = 0;
-
-            session()->flash('success', 'Stok awal berhasil diperbarui. Stok sekarang disinkronkan.');
-        }, 3);
-    }
-
-    public function cancelEditStokAwal()
-    {
-        $this->editingStokAwalId = null;
-        $this->editingStokAwalValue = 0;
     }
 
     public function openExportModal()
@@ -134,34 +64,16 @@ new #[Layout('layouts::admin')] class extends Component
             ->orderBy('nama_produk')
             ->paginate(10);
 
+        $date = $this->start_date ?: now('Asia/Jakarta')->toDateString();
+        $rows = (new BeverageStockLedger)->report($beverages->getCollection(), $date, $date)->current();
         foreach ($beverages as $beverage) {
-            $beverage->stok_awal = BeverageStokSnapshot::where('beverage_id', $beverage->id)
-                ->where('tipe', 'init')
-                ->when($this->start_date, fn($q) => $q->whereDate('tanggal', $this->start_date))
-                ->sum('jumlah');
-
-            $beverage->ditambahkan = BeverageRestock::where('beverage_id', $beverage->id)
-                ->where('tipe', 'restock')
-                ->when($this->start_date, fn($q) => $q->whereDate('tanggal', $this->start_date))
-                ->sum('jumlah_tambah');
-
-            $beverage->jumlah_stok = $beverage->stok_awal + $beverage->ditambahkan;
-
-            $beverage->terjual = BeverageSale::where('beverage_id', $beverage->id)
-                ->whereNotIn('keterangan_bayar', ['deposit_hutang_cash', 'deposit_hutang_qris'])
-                ->when($this->start_date, fn($q) => $q->whereDate('waktu_transaksi', $this->start_date))
-                ->sum('jumlah_beli');
-
-            $beverage->total_penjualan = $beverage->terjual * $beverage->harga_jual;
-
-            if ($this->isToday) {
-                $beverage->stok_akhir = $beverage->stok_sekarang;
-            } else {
-                $beverage->stok_akhir = BeverageStokSnapshot::where('beverage_id', $beverage->id)
-                    ->where('tipe', 'last')
-                    ->when($this->start_date, fn($q) => $q->whereDate('tanggal', $this->start_date))
-                    ->sum('jumlah');
-            }
+            $row = $rows[$beverage->id];
+            $beverage->stok_awal = $row['open'];
+            $beverage->stok_akhir = $row['close'];
+            $beverage->ditambahkan = $row['added'];
+            $beverage->terjual = $row['sold'];
+            $beverage->jumlah_stok = $row['open'] === null ? null : $row['open'] + $row['added'];
+            $beverage->total_penjualan = $row['sold'] * $beverage->harga_jual;
         }
 
         return $beverages;
@@ -189,42 +101,6 @@ new #[Layout('layouts::admin')] class extends Component
         }
     }
 
-    public function syncStokAwal($id)
-    {
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($id) {
-            $beverage = Beverage::query()->lockForUpdate()->find($id);
-            if (!$beverage) {
-                session()->flash('error', 'Produk tidak ditemukan.');
-                return;
-            }
-
-            BeverageStokSnapshot::updateOrCreate(
-                ['beverage_id' => $id, 'tanggal' => $this->start_date, 'tipe' => 'init'],
-                ['jumlah' => $beverage->stok_sekarang]
-            );
-
-            session()->flash('success', 'Stok awal berhasil disinkronkan.');
-        }, 3);
-    }
-
-    public function syncStokAkhir($id)
-    {
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($id) {
-            $beverage = Beverage::query()->lockForUpdate()->find($id);
-            if (!$beverage) {
-                session()->flash('error', 'Produk tidak ditemukan.');
-                return;
-            }
-
-            BeverageStokSnapshot::updateOrCreate(
-                ['beverage_id' => $id, 'tanggal' => $this->start_date, 'tipe' => 'last'],
-                ['jumlah' => $beverage->stok_sekarang]
-            );
-
-            session()->flash('success', 'Stok akhir berhasil disinkronkan.');
-        }, 3);
-    }
-
     public function exportExcel()
     {
         $this->validate([
@@ -240,10 +116,6 @@ new #[Layout('layouts::admin')] class extends Component
         );
     }
 
-    public function with(): array
-    {
-        return [];
-    }
 };
 ?>
 
@@ -337,35 +209,14 @@ new #[Layout('layouts::admin')] class extends Component
                                 Rp {{ number_format($beverage->harga_jual, 0, ',', '.') }}
                             </td>
                             <td class="px-4 py-3 text-center">
-                                <span>{{ $beverage->stok_awal }}</span>
-                                {{-- @if(auth()->check() && auth()->user()->role === 'admin')
-                                    @if ($editingStokAwalId === $beverage->id)
-                                        <div class="flex items-center justify-center gap-1">
-                                            <input type="number" wire:model="editingStokAwalValue" min="0" class="w-16 px-1 py-0.5 text-sm text-center bg-white border border-default-medium rounded focus:ring-brand focus:border-brand" wire:keydown.enter="saveStokAwal({{ $beverage->id }})">
+                                <span>{{ $beverage->stok_awal ?? '—' }}</span>
 
-                                            <button type="button" wire:click="saveStokAwal({{ $beverage->id }})" class="text-emerald-600 hover:text-emerald-800" title="Simpan">
-                                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                                            </button>
-
-                                            <button type="button" wire:click="cancelEditStokAwal" class="text-red-600 hover:text-red-800" title="Batal">
-                                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                                            </button>
-                                        </div>
-                                    @else
-                                        <span>{{ $beverage->stok_awal }}</span>
-                                        <button type="button" wire:click="editStokAwal({{ $beverage->id }})" class="ml-1 text-xs text-gray-500 hover:text-brand" title="Edit stok awal">
-                                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path></svg>
-                                        </button>
-                                    @endif
-                                @else
-                                    <span>{{ $beverage->stok_awal }}</span>
-                                @endif --}}
                             </td>
                             <td class="px-4 py-3 text-center text-emerald-600 font-semibold">
                                 +{{ $beverage->ditambahkan }}
                             </td>
                             <td class="px-4 py-3 text-center font-semibold text-heading">
-                                {{ $beverage->jumlah_stok }}
+                                {{ $beverage->jumlah_stok ?? '—' }}
                             </td>
                             <td class="px-4 py-3 text-center text-red-600 font-semibold">
                                 {{ $beverage->terjual }}
@@ -375,11 +226,9 @@ new #[Layout('layouts::admin')] class extends Component
                             </td>
                             <td class="px-4 py-3 text-center">
                                 <span class="{{ $beverage->stok_akhir <= 5 ? 'text-red-600 font-bold' : 'text-emerald-600 font-semibold' }}">
-                                    {{ $beverage->stok_akhir }}
+                                    {{ $beverage->stok_akhir ?? '—' }}
                                 </span>
-                                {{-- <button type="button" wire:click="syncStokAkhir({{ $beverage->id }})" wire:confirm="Yakin ingin menyinkronkan stok akhir?" class="ml-1 text-xs text-purple-600 hover:text-purple-800" title="Sinkronkan stok akhir">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg>
-                                </button> --}}
+
                             </td>
                             <td class="px-4 py-3 text-center">
                                 <div class="flex items-center justify-center gap-2">
