@@ -167,6 +167,11 @@ class Membership extends Model
             });
     }
 
+    public function approvedPtBookings(): HasMany
+    {
+        return $this->ptBookings()->where('status', 'approved');
+    }
+
     public function quotaBookings(): HasMany
     {
         return $this->ptBookings()->whereIn('status', ['pending', 'approved'])->where('is_free', false);

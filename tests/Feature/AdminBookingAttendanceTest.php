@@ -300,12 +300,14 @@ class AdminBookingAttendanceTest extends TestCase
         $headCoachTemplate = $this->createBooking();
         $headCoachMembership = $headCoachTemplate->membership;
         $headCoachTemplate->delete();
+        $headCoachMembership->ptPackage->update(['duration_months' => 2]);
+        $bookingDate = today()->addDays(2);
 
         Livewire::actingAs($headCoach)
             ->test('pages::dashboard.admin.booking-jadwal.index')
             ->set('insertMembershipId', $headCoachMembership->id)
             ->set('insertPtId', $headCoachMembership->pt_id)
-            ->set('insertDate', today()->toDateString())
+            ->set('insertDate', $bookingDate->toDateString())
             ->set('insertTime', '11:00:00')
             ->set('studioType', 'regular')->call('saveInsertBooking');
 
@@ -313,6 +315,22 @@ class AdminBookingAttendanceTest extends TestCase
             'approved',
             PtBooking::where('membership_id', $headCoachMembership->id)->firstOrFail()->status,
         );
+        $this->assertSame($bookingDate->toDateString(), $headCoachMembership->fresh()->start_date->toDateString());
+        $this->assertSame($bookingDate->copy()->addDays(59)->toDateString(), $headCoachMembership->fresh()->pt_end_date->toDateString());
+
+        Livewire::actingAs($headCoach)
+            ->test('pages::dashboard.admin.booking-jadwal.index')
+            ->set('insertMembershipId', $headCoachMembership->id)
+            ->set('insertPtId', $headCoachMembership->pt_id)
+            ->set('insertDate', $bookingDate->copy()->addDay()->toDateString())
+            ->set('insertTime', '11:00:00')
+            ->set('studioType', 'regular')
+            ->call('saveInsertBooking')
+            ->assertHasNoErrors();
+
+        $this->assertSame(2, $headCoachMembership->approvedPtBookings()->count());
+        $this->assertSame($bookingDate->toDateString(), $headCoachMembership->fresh()->start_date->toDateString());
+        $this->assertSame($bookingDate->copy()->addDays(59)->toDateString(), $headCoachMembership->fresh()->pt_end_date->toDateString());
 
         $legacyRoleUser = User::factory()->create(['role' => 'head_coach']);
         $legacyTemplate = $this->createBooking();
@@ -434,6 +452,7 @@ class AdminBookingAttendanceTest extends TestCase
             'total_sessions' => 5,
             'pt_end_date' => '2026-10-31',
         ]);
+        $membership->ptPackage->update(['duration_months' => 2]);
 
         Livewire::actingAs($headCoach)
             ->test('pages::dashboard.admin.booking-jadwal.index')
@@ -597,6 +616,39 @@ class AdminBookingAttendanceTest extends TestCase
             ->assertSet('showInsertModal', true);
 
         $this->assertSame(0, PtBooking::whereBelongsTo($membership)->count());
+    }
+
+    public function test_auto_approved_keep_uses_new_pt_expiration_and_only_saves_dates_on_confirmation(): void
+    {
+        Carbon::setTestNow('2026-08-24 08:00:00');
+        $membership = $this->createMembership([
+            'total_sessions' => 3,
+            'start_date' => '2026-08-22',
+            'pt_end_date' => '2026-08-23',
+        ]);
+        $membership->ptPackage->update(['duration_weeks' => 1, 'duration_days' => 1]);
+
+        $page = Livewire::actingAs(User::factory()->headCoach()->create())
+            ->test('pages::dashboard.admin.booking-jadwal.index')
+            ->call('openInsertModal', 'senin', 9)
+            ->call('selectMembership', $membership->id)
+            ->set('insertType', 'keep')
+            ->set('insertSelectedDays', ['senin'])
+            ->set('insertDayTimes', ['senin' => '09:00'])
+            ->set('studioType', 'regular')
+            ->call('saveInsertBooking')
+            ->assertSet('keepPreview.end_date', '2026-08-31')
+            ->assertCount('keepPreview.eligible', 2)
+            ->assertCount('keepPreview.expired', 1);
+
+        $this->assertSame('2026-08-23', $membership->fresh()->pt_end_date->toDateString());
+        $this->assertSame(0, $membership->ptBookings()->count());
+
+        $page->call('confirmKeepBooking')->assertHasNoErrors();
+
+        $this->assertSame('2026-08-24', $membership->fresh()->start_date->toDateString());
+        $this->assertSame('2026-08-31', $membership->fresh()->pt_end_date->toDateString());
+        $this->assertSame(2, $membership->approvedPtBookings()->count());
     }
 
     public function test_keep_booking_reserves_only_active_non_free_sessions_and_skips_duplicates(): void

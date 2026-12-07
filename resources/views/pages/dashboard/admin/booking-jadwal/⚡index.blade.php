@@ -3,7 +3,7 @@
 namespace App\Livewire\Admin;
 
 use App\Actions\CreateKeepPtBookings;
-use App\MembershipDates;
+use App\Actions\StartPtMembershipOnApproval;
 use App\Models\Membership;
 use App\Models\PtBooking;
 use App\Models\User;
@@ -763,18 +763,9 @@ new #[Layout('layouts::admin')] class extends Component
                     return false;
                 }
 
-                if ($membership?->type === 'pt' && ! $membership->ptBookings()->where('status', 'approved')->exists()) {
-                    $package = $membership->ptPackage;
-                    if ($package === null) {
-                        throw ValidationException::withMessages(['pt_package_id' => 'Master paket PT tidak ditemukan.']);
-                    }
-
-                    $startDate = $pendingBooking->booking_date->toDateString();
-                    $endDates = app(MembershipDates::class)->endDates($startDate, null, $package);
-                    $membership->update([
-                        'start_date' => $startDate,
-                        'pt_end_date' => $endDates['pt_end_date'],
-                    ]);
+                $startOnApproval = app(StartPtMembershipOnApproval::class);
+                if ($membership && $startOnApproval->needsDates($membership)) {
+                    $membership->update($startOnApproval->datesFor($membership, $pendingBooking->booking_date->toDateString()));
                 }
 
                 return $pendingBooking->update(['status' => 'approved']);
@@ -836,6 +827,7 @@ new #[Layout('layouts::admin')] class extends Component
     public function filteredMemberships()
     {
         $query = Membership::with(['user', 'ptPackage', 'personalTrainer', 'renewalSuccessor'])->withCount('quotaBookings')
+            ->withExists('approvedPtBookings')
             ->where(function ($options) {
                 $options->where(fn ($bookable) => $bookable->bookableByAdmin());
 
@@ -871,6 +863,10 @@ new #[Layout('layouts::admin')] class extends Component
         $inactive = ($membership->status !== 'active' || ! $membership->is_active) && ! $renewed;
 
         if (($this->insertType === 'fleksibel' || $inactive) && $endDate && $this->insertDate > $endDate) {
+            if (! $inactive && Auth::user()->isHeadCoach() && app(StartPtMembershipOnApproval::class)->needsDates($membership)) {
+                return null;
+            }
+
             $session = Carbon::parse($this->insertDate)->locale('id')->isoFormat('D MMMM YYYY');
             $expiry = $membership->pt_end_date->locale('id')->isoFormat('D MMMM YYYY');
 
@@ -1027,7 +1023,13 @@ new #[Layout('layouts::admin')] class extends Component
                 return 'invalid_membership';
             }
 
-            $endDate = $membership->hasRenewalSuccessor() ? null : $membership->pt_end_date?->toDateString();
+            $startOnApproval = app(StartPtMembershipOnApproval::class);
+            $membershipDates = $status === 'approved' && $startOnApproval->needsDates($membership)
+                ? $startOnApproval->datesFor($membership, $validated['insertDate'])
+                : null;
+            $endDate = $membership->hasRenewalSuccessor()
+                ? null
+                : ($membershipDates['pt_end_date'] ?? $membership->pt_end_date?->toDateString());
             if ($endDate !== null && $validated['insertDate'] > $endDate) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['insertDate' => 'Tanggal sesi melewati masa berlaku paket PT.']);
             }
@@ -1037,6 +1039,10 @@ new #[Layout('layouts::admin')] class extends Component
             }
 
             app(PtStudioBooking::class)->validate($membership, $validated['studioType'], Carbon::parse($validated['insertDate'].' '.$validated['insertTime']));
+
+            if ($membershipDates !== null) {
+                $membership->update($membershipDates);
+            }
 
             PtBooking::create([
                 'studio_type' => $validated['studioType'],

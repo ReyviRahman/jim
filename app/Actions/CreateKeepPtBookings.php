@@ -81,7 +81,11 @@ class CreateKeepPtBookings
                 ->all();
 
             $currentWeekStart = Carbon::parse($weekStart->toDateString(), config('app.timezone'))->startOfDay();
-            $expiresAt = $membership->hasRenewalSuccessor() ? null : $membership->pt_end_date?->copy()->endOfDay();
+            $startOnApproval = app(StartPtMembershipOnApproval::class);
+            $startsMembership = $status === 'approved' && $startOnApproval->needsDates($membership);
+            $membershipDates = null;
+            $renewed = $membership->hasRenewalSuccessor();
+            $expiresAt = $renewed ? null : $membership->pt_end_date?->copy()->endOfDay();
             $eligible = [];
             $expired = [];
 
@@ -97,6 +101,11 @@ class CreateKeepPtBookings
 
                     if (isset($activeBookingKeys[$bookingKey])) {
                         continue;
+                    }
+
+                    if ($startsMembership && $membershipDates === null) {
+                        $membershipDates = $startOnApproval->datesFor($membership, $candidate->toDateString());
+                        $expiresAt = $renewed ? null : Carbon::parse($membershipDates['pt_end_date'], config('app.timezone'))->endOfDay();
                     }
 
                     if ($expiresAt && $candidate->isAfter($expiresAt)) {
@@ -128,7 +137,7 @@ class CreateKeepPtBookings
                 'pt_id' => $ptId,
                 'member' => $membership->user?->name,
                 'coach' => $coach->name,
-                'end_date' => $membership->pt_end_date?->toDateString(),
+                'end_date' => $membershipDates['pt_end_date'] ?? $membership->pt_end_date?->toDateString(),
                 'studio' => $studioType,
                 'status' => $status,
                 'eligible' => $eligible,
@@ -137,6 +146,10 @@ class CreateKeepPtBookings
             $stopReason = $expired === [] ? null : 'pt_end_date';
             if ($previewOnly || ($confirmedPreview !== null && $confirmedPreview !== $preview)) {
                 return $this->result(capacity: $capacity, stopReason: $stopReason) + ['preview' => $preview];
+            }
+
+            if ($membershipDates !== null) {
+                $membership->update($membershipDates);
             }
 
             foreach ($eligible as $slot) {
