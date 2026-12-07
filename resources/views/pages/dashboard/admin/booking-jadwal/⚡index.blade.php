@@ -3,6 +3,7 @@
 namespace App\Livewire\Admin;
 
 use App\Actions\CreateKeepPtBookings;
+use App\MembershipDates;
 use App\Models\Membership;
 use App\Models\PtBooking;
 use App\Models\User;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Support\Uri;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
@@ -736,7 +738,7 @@ new #[Layout('layouts::admin')] class extends Component
         return $countBefore + 1;
     }
 
-    public function approveBooking($bookingId)
+    public function approveBooking(int $bookingId): void
     {
         if (! $this->canManageApprovals()) {
             session()->flash('error', 'Anda tidak memiliki izin untuk melakukan tindakan ini.');
@@ -752,7 +754,43 @@ new #[Layout('layouts::admin')] class extends Component
             return;
         }
 
-        $booking->update(['status' => 'approved']);
+        try {
+            $approved = DB::transaction(function () use ($booking): bool {
+                $membership = Membership::query()->lockForUpdate()->find($booking->membership_id);
+                $pendingBooking = PtBooking::query()->lockForUpdate()->find($booking->id);
+
+                if (! $pendingBooking?->isPending() || $pendingBooking->membership_id !== $booking->membership_id) {
+                    return false;
+                }
+
+                if ($membership?->type === 'pt' && ! $membership->ptBookings()->where('status', 'approved')->exists()) {
+                    $package = $membership->ptPackage;
+                    if ($package === null) {
+                        throw ValidationException::withMessages(['pt_package_id' => 'Master paket PT tidak ditemukan.']);
+                    }
+
+                    $startDate = $pendingBooking->booking_date->toDateString();
+                    $endDates = app(MembershipDates::class)->endDates($startDate, null, $package);
+                    $membership->update([
+                        'start_date' => $startDate,
+                        'pt_end_date' => $endDates['pt_end_date'],
+                    ]);
+                }
+
+                return $pendingBooking->update(['status' => 'approved']);
+            }, 3);
+        } catch (ValidationException $exception) {
+            session()->flash('error', $exception->validator->errors()->first());
+
+            return;
+        }
+
+        if (! $approved) {
+            session()->flash('error', 'Booking tidak ditemukan atau status tidak valid.');
+
+            return;
+        }
+
         $this->showDetailModal = false;
         session()->flash('success', 'Booking berhasil di-approve.');
     }

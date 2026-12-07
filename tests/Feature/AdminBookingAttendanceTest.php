@@ -201,6 +201,7 @@ class AdminBookingAttendanceTest extends TestCase
     {
         $headCoach = User::factory()->headCoach()->create();
         $headCoachBooking = $this->createBooking(['status' => 'pending']);
+        $headCoachBooking->membership->ptPackage->update(['duration_months' => 1]);
 
         Livewire::actingAs($headCoach)
             ->test('pages::dashboard.admin.booking-jadwal.index')
@@ -217,6 +218,80 @@ class AdminBookingAttendanceTest extends TestCase
             ->assertSee('Anda tidak memiliki izin untuk melakukan tindakan ini.');
 
         $this->assertSame('pending', $legacyBooking->fresh()->status);
+    }
+
+    public function test_first_approved_booking_sets_pt_dates_and_later_approvals_preserve_them(): void
+    {
+        Carbon::setTestNow('2026-08-01');
+        $first = $this->createBooking(['status' => 'pending', 'booking_date' => '2026-08-02', 'is_free' => true]);
+        $membership = $first->membership;
+        $membership->ptPackage->update(['duration_months' => 2]);
+        $this->createBooking();
+        $next = $this->createBookingForMembership($membership, ['status' => 'pending', 'booking_date' => '2026-08-01']);
+
+        $page = Livewire::actingAs(User::factory()->headCoach()->create())
+            ->test('pages::dashboard.admin.booking-jadwal.index');
+        $page->call('approveBooking', $first->id);
+
+        $this->assertSame('approved', $first->fresh()->status);
+        $this->assertSame('2026-08-02', $membership->fresh()->start_date->toDateString());
+        $this->assertSame('2026-09-30', $membership->fresh()->pt_end_date->toDateString());
+
+        $first->update(['attendance' => 'attended']);
+        $page->call('approveBooking', $next->id);
+
+        $this->assertSame('approved', $next->fresh()->status);
+        $this->assertSame('2026-08-02', $membership->fresh()->start_date->toDateString());
+        $this->assertSame('2026-09-30', $membership->fresh()->pt_end_date->toDateString());
+    }
+
+    public function test_booking_approval_recalculates_pt_dates_when_no_approved_booking_remains(): void
+    {
+        Carbon::setTestNow('2026-08-01');
+        $cancelled = $this->createBooking(['status' => 'cancelled']);
+        $membership = $cancelled->membership;
+        $membership->ptPackage->update(['duration_months' => 1, 'duration_weeks' => 1, 'duration_days' => 2]);
+        $deleted = $this->createBookingForMembership($membership, ['booking_date' => '2026-08-02']);
+        $deleted->delete();
+        $booking = $this->createBookingForMembership($membership, ['status' => 'pending', 'booking_date' => '2026-08-03']);
+
+        Livewire::actingAs(User::factory()->headCoach()->create())
+            ->test('pages::dashboard.admin.booking-jadwal.index')
+            ->call('approveBooking', $booking->id);
+
+        $this->assertSame('approved', $booking->fresh()->status);
+        $this->assertSame('2026-08-03', $membership->fresh()->start_date->toDateString());
+        $this->assertSame('2026-09-10', $membership->fresh()->pt_end_date->toDateString());
+    }
+
+    public function test_booking_approval_with_invalid_pt_duration_leaves_booking_and_dates_unchanged(): void
+    {
+        $booking = $this->createBooking(['status' => 'pending', 'booking_date' => today()->addDay()]);
+        $membership = $booking->membership;
+
+        Livewire::actingAs(User::factory()->headCoach()->create())
+            ->test('pages::dashboard.admin.booking-jadwal.index')
+            ->call('approveBooking', $booking->id)
+            ->assertSee('Durasi paket belum diisi.');
+
+        $this->assertSame('pending', $booking->fresh()->status);
+        $this->assertEquals($membership->start_date, $membership->fresh()->start_date);
+        $this->assertEquals($membership->pt_end_date, $membership->fresh()->pt_end_date);
+    }
+
+    public function test_booking_approval_for_bundle_preserves_membership_dates(): void
+    {
+        $membership = $this->createMembership(['type' => 'bundle_pt_membership', 'membership_end_date' => today()->addMonths(2)]);
+        $booking = $this->createBookingForMembership($membership, ['status' => 'pending', 'booking_date' => today()->addDay()]);
+
+        Livewire::actingAs(User::factory()->headCoach()->create())
+            ->test('pages::dashboard.admin.booking-jadwal.index')
+            ->call('approveBooking', $booking->id);
+
+        $this->assertSame('approved', $booking->fresh()->status);
+        $this->assertEquals($membership->start_date, $membership->fresh()->start_date);
+        $this->assertEquals($membership->membership_end_date, $membership->fresh()->membership_end_date);
+        $this->assertEquals($membership->pt_end_date, $membership->fresh()->pt_end_date);
     }
 
     public function test_inserted_booking_is_auto_approved_only_for_head_coach_email(): void
