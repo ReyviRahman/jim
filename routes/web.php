@@ -222,6 +222,9 @@ Route::middleware('auth')->group(function () {
         Route::livewire('/akun/trainer/{user}/edit', 'pages::dashboard.admin.akun.trainer.edit')
             ->name('admin.akun.trainer.edit');
 
+        Route::livewire('/foto-coach', 'pages::dashboard.admin.foto-coach.index')
+            ->name('admin.foto-coach.index');
+
         Route::livewire('/akun/sales', 'pages::dashboard.admin.akun.sales.index')
             ->name('admin.akun.sales.index');
 

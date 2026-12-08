@@ -20,12 +20,13 @@ class User extends Authenticatable
 
     protected $attributes = [
         'is_sales_online' => false,
+        'show_in_member_coaches' => true,
     ];
 
     protected $fillable = [
         'hikvision_employee_no', 'name', 'occupation', 'age', 'gender', 'phone',
         'medical_history', 'email', 'password', 'joined_at',
-        'address', 'is_active', 'is_sales_online', 'photo', 'role', 'shift',
+        'address', 'is_active', 'show_in_member_coaches', 'is_sales_online', 'photo', 'role', 'shift',
     ];
 
     protected $hidden = [
@@ -35,6 +36,7 @@ class User extends Authenticatable
     protected function casts(): array
     {
         return [
+            'show_in_member_coaches' => 'boolean',
             'is_sales_online' => 'boolean',
             'is_head_coach' => 'boolean',
             'shift' => 'integer',
@@ -88,6 +90,30 @@ class User extends Authenticatable
             ->where('is_active', true)->where('is_sales_online', false)
             ->where('is_head_coach', false)
             ->when(trim($search) !== '', fn (Builder $query) => $query->where('name', 'like', '%'.trim($search).'%'));
+    }
+
+    public function scopeForMemberCoachShowcase(Builder $query): Builder
+    {
+        return $query->where('role', 'pt')
+            ->where('is_active', true)
+            ->where('show_in_member_coaches', true);
+    }
+
+    public function memberCoachShowcasePriority(): int
+    {
+        if ($this->isHeadCoach()) {
+            return 0;
+        }
+
+        $name = mb_strtolower($this->name);
+
+        foreach (['tiwi', 'bintang', 'aditya', 'sri devi'] as $priority => $preferredName) {
+            if (str_contains($name, $preferredName)) {
+                return $priority + 1;
+            }
+        }
+
+        return 5;
     }
 
     public function assignedShift(): BelongsTo

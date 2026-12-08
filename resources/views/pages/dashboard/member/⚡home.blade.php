@@ -21,26 +21,11 @@ new #[Layout('layouts::member'), Title('Dashboard Membership')] class extends Co
     public function coaches(): EloquentCollection
     {
         return User::query()
-            ->where('role', 'pt')
-            ->where('is_active', true)
+            ->forMemberCoachShowcase()
             ->orderBy('name')
             ->orderBy('id')
-            ->get(['id', 'name', 'photo', 'email'])
-            ->sortBy(function (User $coach): int {
-                if ($coach->isHeadCoach()) {
-                    return 0;
-                }
-
-                $name = mb_strtolower($coach->name);
-
-                foreach (['tiwi', 'bintang', 'aditya', 'sri devi'] as $priority => $preferredName) {
-                    if (str_contains($name, $preferredName)) {
-                        return $priority + 1;
-                    }
-                }
-
-                return 5;
-            })
+            ->get(['id', 'name', 'photo', 'email', 'role', 'is_head_coach'])
+            ->sortBy(fn (User $coach): int => $coach->memberCoachShowcasePriority())
             ->values();
     }
 

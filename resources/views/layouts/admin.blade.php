@@ -219,6 +219,11 @@
                             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="13" width="4" height="8" rx="1"/><rect x="10" y="8" width="4" height="13" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/></svg>
                         </x-sidebar-item>
                         </li>
+                        <li>
+                            <x-sidebar-item :href="route('admin.foto-coach.index')" :active="request()->routeIs('admin.foto-coach.*')" title="Foto Coach" description="Atur foto Kenali Coach Kami">
+                                <svg class="size-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 15-4.5-4.5a1.5 1.5 0 0 0-2.12 0L7 18"/></svg>
+                            </x-sidebar-item>
+                        </li>
                     @endif
 
                 <li>
