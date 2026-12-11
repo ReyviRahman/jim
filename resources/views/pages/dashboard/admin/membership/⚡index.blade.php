@@ -89,7 +89,7 @@ new #[Layout('layouts::admin')] class extends Component
     public function membershipWaivers(): array
     {
         $user = auth()->user();
-        abort_unless($user && (in_array($user->role, ['admin', 'kasir_gym'], true) || $user->isHeadCoach()), 403);
+        abort_unless($user && (in_array($user->role, ['admin', 'kasir_gym', 'manager_offline'], true) || $user->isHeadCoach()), 403);
 
         return $this->selectedMembership
             ? app(BuildMembershipWaiverData::class)->execute($this->selectedMembership)

@@ -603,7 +603,9 @@ new #[Layout('layouts::admin')] class extends Component
             DB::commit();
 
             session()->flash('success', 'Transaksi berhasil disimpan dan uang masuk sudah dicatat.');
-            return $this->redirectRoute('admin.penjualan.index', navigate: true); 
+            $route = auth()->user()->can('access-gym-management-pages') ? 'admin.penjualan.index' : 'admin.riwayat.index';
+
+            return $this->redirectRoute($route, navigate: true);
 
         } catch (\Throwable $e) {
             // Jika ada gagal/error/putus di tengah jalan, batalkan semua insert data
@@ -692,7 +694,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     </div>
     <div class="mb-6 flex items-end gap-2">
-        <a href="{{ route('admin.akun.member.index') }}" wire:navigate class="p-2 bg-white border border-default rounded-md hover:bg-gray-50 text-gray-600 transition-colors">
+        <a href="{{ route(auth()->user()->can('access-gym-management-pages') ? 'admin.akun.member.index' : 'admin.riwayat.index') }}" wire:navigate class="p-2 bg-white border border-default rounded-md hover:bg-gray-50 text-gray-600 transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
         </a>
         <div>

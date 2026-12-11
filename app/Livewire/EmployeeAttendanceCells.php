@@ -81,7 +81,7 @@ trait EmployeeAttendanceCells
             'checkIn' => $record?->check_in_time?->format('Y-m-d\TH:i') ?? '',
             'checkOut' => $record?->check_out_time?->format('Y-m-d\TH:i') ?? '',
         ];
-        $this->editingCell = $record === null && auth()->user()->role === 'admin';
+        $this->editingCell = $record === null && auth()->user()->can('manage-employee-attendance');
         $this->confirmingCellDeletion = false;
         $this->dispatch('attendance-cell-opened');
     }
@@ -145,7 +145,7 @@ trait EmployeeAttendanceCells
 
     private function authorizeCellMutation(): void
     {
-        abort_unless($this->employeesOnly && auth()->user()?->role === 'admin', 403);
+        abort_unless($this->employeesOnly && auth()->user()?->can('manage-employee-attendance'), 403);
         abort_if($this->cellEmployeeId === null, 404);
     }
 }

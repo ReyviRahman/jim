@@ -29,7 +29,12 @@ class AppServiceProvider extends ServiceProvider
     {
         Model::preventLazyLoading();
 
-        Gate::define('view-employee-attendance', fn (User $user): bool => in_array($user->role, ['admin', 'kasir_gym'], true) || $user->isHeadCoach());
+        Gate::define('access-gym-management-pages', fn (User $user): bool => in_array($user->role, ['admin', 'kasir_gym'], true) || $user->isHeadCoach());
+
+        Gate::define('manage-employee-attendance', fn (User $user): bool => in_array($user->role, ['admin', 'manager_offline'], true));
+        Gate::define('edit-membership-history', fn (User $user): bool => in_array($user->role, ['admin', 'manager_offline'], true));
+
+        Gate::define('view-employee-attendance', fn (User $user): bool => in_array($user->role, ['admin', 'kasir_gym', 'manager_offline'], true) || $user->isHeadCoach());
 
         Gate::define('impersonate', function (User $admin, User $target): bool {
             return $admin->role === 'admin'

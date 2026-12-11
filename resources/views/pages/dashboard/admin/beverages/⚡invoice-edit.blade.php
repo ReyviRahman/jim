@@ -32,7 +32,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function mount($invoice)
     {
-        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym'], true), 403);
+        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym', 'manager_offline'], true), 403);
         $this->invoiceId = $invoice;
         $inv = BeverageInvoice::with('items')->findOrFail($invoice);
 

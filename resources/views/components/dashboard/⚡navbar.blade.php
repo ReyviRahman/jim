@@ -69,14 +69,14 @@ new class extends Component {
     #[Computed]
     public function shifts(): Collection
     {
-        abort_unless(Auth::user()?->role === 'kasir_gym', 403);
+        abort_unless(in_array(Auth::user()?->role, ['kasir_gym', 'manager_offline'], true), 403);
 
-        return Shift::query()->forRole('kasir_gym')->whereIn('name', ['Pagi', 'Siang'])->orderBy('start_time')->orderBy('id')->get();
+        return Shift::query()->forRole(Auth::user()->role)->whereIn('name', ['Pagi', 'Siang'])->orderBy('start_time')->orderBy('id')->get();
     }
 
     public function openShiftModal(): void
     {
-        abort_unless(Auth::user()?->role === 'kasir_gym', 403);
+        abort_unless(in_array(Auth::user()?->role, ['kasir_gym', 'manager_offline'], true), 403);
         $this->selectedShift = (string) (Auth::user()->shift ?? '');
         $this->showShiftModal = true;
     }
@@ -89,9 +89,9 @@ new class extends Component {
 
     public function saveShift()
     {
-        abort_unless(Auth::user()?->role === 'kasir_gym', 403);
+        abort_unless(in_array(Auth::user()?->role, ['kasir_gym', 'manager_offline'], true), 403);
         $this->validate([
-            'selectedShift' => ['required', 'integer', Rule::exists('shifts', 'id')->where('role', 'kasir_gym')->whereIn('name', ['Pagi', 'Siang'])],
+            'selectedShift' => ['required', 'integer', Rule::exists('shifts', 'id')->where('role', Auth::user()->role)->whereIn('name', ['Pagi', 'Siang'])],
         ]);
 
         Auth::user()->update(['shift' => $this->selectedShift]);
@@ -140,7 +140,7 @@ new class extends Component {
             <div class="flex items-center">
                 @auth
                     <div class="sm:ms-4 ms-auto flex items-center md:order-2 space-x-3 md:space-x-0 rtl:space-x-reverse">
-                        @if(Auth::user()->role === 'kasir_gym')
+                        @if(in_array(Auth::user()->role, ['kasir_gym', 'manager_offline'], true))
                             <button type="button" wire:click="openShiftModal"
                                 class="inline-flex items-center gap-1.5 me-2 sm:me-3 px-2 sm:px-3 py-1.5 text-sm font-medium text-brand bg-black border border-default-medium rounded-md hover:bg-neutral-tertiary-medium focus:ring-4 focus:ring-brand focus:outline-none">
                                 <svg class="w-4 h-4" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
@@ -244,7 +244,7 @@ new class extends Component {
         </div>
     </div>
 
-    @if(Auth::user()?->role === 'kasir_gym' && $showShiftModal)
+    @if(in_array(Auth::user()?->role, ['kasir_gym', 'manager_offline'], true) && $showShiftModal)
         <div class="fixed inset-0 z-50 flex items-center justify-center w-full h-full overflow-y-auto bg-gray-900/50 backdrop-blur-sm">
             <div class="relative w-full max-w-sm p-4 bg-white rounded-lg shadow sm:p-5">
                 <div class="flex items-center justify-between pb-4 mb-4 border-b rounded-t border-gray-200">

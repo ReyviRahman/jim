@@ -93,8 +93,9 @@ Route::middleware('auth')->group(function () {
 
     // GROUP 2: KHUSUS ADMIN
     // Middleware: harus login DAN role = admin
-    Route::middleware('role:admin,kasir_gym,head_coach')->prefix('dashboard/admin')->group(function () {
+    Route::middleware('role:admin,kasir_gym,manager_offline,head_coach')->prefix('dashboard/admin')->group(function () {
         Route::livewire('/', 'pages::dashboard.admin.index')
+            ->middleware('can:access-gym-management-pages')
             ->name('admin.dashboard');
 
         Route::livewire('/absensi', 'pages::dashboard.admin.absensi')
@@ -105,9 +106,11 @@ Route::middleware('auth')->group(function () {
             ->defaults('employeesOnly', true)
             ->name('admin.absensi-karyawan.index');
 
-        Route::livewire('/penjualan', 'pages::dashboard.admin.penjualan.index')->name('admin.penjualan.index');
+        Route::livewire('/penjualan', 'pages::dashboard.admin.penjualan.index')
+            ->middleware('can:access-gym-management-pages')
+            ->name('admin.penjualan.index');
         Route::livewire('/operasional-pengeluaran', 'pages::dashboard.admin.operasional-pengeluaran.index')
-            ->middleware('role:admin,kasir_gym')
+            ->middleware('role:admin,kasir_gym,manager_offline')
             ->name('admin.operasional-pengeluaran.index');
         Route::get('/penjualan/{membershipTransaction}/invoice', [MembershipTransactionInvoiceController::class, 'download'])
             ->name('admin.penjualan.invoice');
@@ -119,12 +122,16 @@ Route::middleware('auth')->group(function () {
             ->name('admin.membership.index');
 
         Route::livewire('/pt-berjalan', 'pages::dashboard.admin.pt-berjalan')
+            ->middleware('can:access-gym-management-pages')
             ->name('admin.pt-berjalan.index');
 
         Route::livewire('/pt-berjalan/coach/{coach}', 'pages::dashboard.admin.pt-berjalan.coach')
-            ->whereNumber('coach')->name('admin.pt-berjalan.coach');
+            ->whereNumber('coach')
+            ->middleware('can:access-gym-management-pages')
+            ->name('admin.pt-berjalan.coach');
 
         Route::livewire('/pt-berjalan/belum-ada-coach', 'pages::dashboard.admin.pt-berjalan.coach')
+            ->middleware('can:access-gym-management-pages')
             ->name('admin.pt-berjalan.unassigned');
 
         Route::livewire('/pt-expired', 'pages::dashboard.admin.pt-berjalan')
@@ -159,6 +166,7 @@ Route::middleware('auth')->group(function () {
             ->name('admin.membership.hold');
 
         Route::livewire('/akun/member', 'pages::dashboard.admin.akun.member.index')
+            ->middleware('can:access-gym-management-pages')
             ->name('admin.akun.member.index');
 
         Route::livewire('/akun/member/create', 'pages::dashboard.admin.akun.member.create')
@@ -200,6 +208,10 @@ Route::middleware('auth')->group(function () {
 
     });
 
+    Route::livewire('/dashboard/admin/membership/{id}/edit', 'pages::dashboard.admin.membership.edit')
+        ->middleware('role:admin,head_coach,manager_offline')
+        ->name('admin.membership.edit');
+
     Route::middleware('role:admin,head_coach')->prefix('dashboard/admin')->group(function () {
 
         Route::livewire('/pengeluaran/{expense}/edit', 'pages::dashboard.admin.pengeluaran.edit')->name('admin.pengeluaran.edit');
@@ -234,8 +246,6 @@ Route::middleware('auth')->group(function () {
         Route::livewire('/akun/sales/{user}/edit', 'pages::dashboard.admin.akun.sales.edit')
             ->name('admin.akun.sales.edit');
 
-        Route::livewire('/membership/{id}/edit', 'pages::dashboard.admin.membership.edit')->name('admin.membership.edit');
-
         // --- Package Management ---
         // Saya kelompokkan lagi dengan prefix 'package' biar URL rapi
         Route::prefix('package')->group(function () {
@@ -266,7 +276,7 @@ Route::middleware('auth')->group(function () {
             ->name('admin.sesi-pt.attendance-pdf');
     });
 
-    Route::middleware('role:admin,kasir_gym,kasir_minum')->prefix('dashboard/admin')->group(function () {
+    Route::middleware('role:admin,kasir_gym,manager_offline,kasir_minum')->prefix('dashboard/admin')->group(function () {
         Route::livewire('/beverages', 'pages::dashboard.admin.beverages.index')
             ->name('admin.beverages.index');
 

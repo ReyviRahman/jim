@@ -58,7 +58,7 @@ class User extends Authenticatable
         }
 
         return match ($this->role) {
-            'admin', 'kasir_gym' => 'admin.absensi.index',
+            'admin', 'kasir_gym', 'manager_offline' => 'admin.absensi.index',
             'pt' => 'pt.absensi',
             'kasir_minum' => 'admin.beverages.index',
             default => 'member.dashboard',

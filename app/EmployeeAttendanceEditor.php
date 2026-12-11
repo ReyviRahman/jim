@@ -19,7 +19,7 @@ class EmployeeAttendanceEditor
      */
     public function saveBulk(User $actor, array $cells, string $month, string $search, array $form): int
     {
-        abort_unless($actor->role === 'admin', 403);
+        abort_unless($actor->can('manage-employee-attendance'), 403);
         $form += ['shift' => '', 'notes' => '', 'checkIn' => '', 'checkOut' => '', 'checkInDay' => '0', 'checkOutDay' => '0'];
         Validator::make(['cells' => $cells, 'month' => $month, 'bulkForm' => $form], [
             'cells' => ['required', 'array', 'list'],
@@ -95,7 +95,7 @@ class EmployeeAttendanceEditor
     /** @param array{status: string, notes: string, shift: string, checkIn: string, checkOut: string} $form */
     public function save(User $actor, int $employeeId, string $date, ?string $revision, array $form): AttendanceEmployee
     {
-        abort_unless($actor->role === 'admin', 403);
+        abort_unless($actor->can('manage-employee-attendance'), 403);
         $form += ['notes' => '', 'shift' => '', 'checkIn' => '', 'checkOut' => ''];
         Validator::make(['date' => $date, 'form' => $form], [
             'date' => ['required', 'date_format:Y-m-d'],
@@ -130,7 +130,7 @@ class EmployeeAttendanceEditor
 
     public function delete(User $actor, int $employeeId, string $date, ?string $revision): void
     {
-        abort_unless($actor->role === 'admin', 403);
+        abort_unless($actor->can('manage-employee-attendance'), 403);
         DB::transaction(function () use ($employeeId, $date, $revision): void {
             $employee = User::query()->where('role', '!=', 'member')->lockForUpdate()->findOrFail($employeeId);
             $record = $employee->employeeAttendances()->where('attendance_date', $date)->lockForUpdate()->first();

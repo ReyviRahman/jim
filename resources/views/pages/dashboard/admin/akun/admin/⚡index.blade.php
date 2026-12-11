@@ -133,7 +133,7 @@ new #[Layout('layouts::admin')] class extends Component
                         {{-- Tampilkan Shift Kasir --}}
                         <td class="px-6 py-4">
                             <span class="px-2 py-1 text-xs font-semibold rounded-full bg-blue-100 text-blue-800 uppercase">
-                                {{ $user->role === 'cleaning_service' ? 'Cleaning Service' : $user->role }}
+                                {{ match ($user->role) { 'cleaning_service' => 'Cleaning Service', 'manager_offline' => 'Manager Offline', default => $user->role } }}
                             </span>
                         </td>
                         

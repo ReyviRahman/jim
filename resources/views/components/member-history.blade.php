@@ -109,7 +109,7 @@
                 <a href="{{ route('admin.riwayat.membership.invoice', $membership) }}" class="member-detail-button"><x-member-detail-icon name="invoice" />Lihat Invoice</a>
             </div>
             <details class="member-detail-extra">
-                <summary>Informasi paket lainnya{{ auth()->user()->role === 'admin' ? ' & kelola' : '' }}</summary>
+                <summary>Informasi paket lainnya{{ auth()->user()->can('edit-membership-history') ? ' & kelola' : '' }}</summary>
                 <p>Member: {{ $membership->members->isNotEmpty() ? $membership->members->pluck('name')->implode(', ') : ($membership->user?->name ?? 'N/A') }}</p>
                 <p>Status paket: {{ $statusLabel }}</p>
                 <div class="member-detail-transaction">
@@ -126,18 +126,22 @@
                     </div>
                 @endif
                 @error('addon') <p role="alert" class="text-red-600">{{ $message }}</p> @enderror
-                @if (auth()->user()->role === 'admin')
+                @if (auth()->user()->can('edit-membership-history'))
                     @php($priceLabelData = $membership->getPriceLabel())
                     @if ($priceLabelData)<p>{{ $priceLabelData['label'] }}</p>@endif
                     <div class="member-detail-actions">
                         @if ($membership->type === 'pt')
-                            <a href="{{ route('admin.membership.hold', ['membership' => $membership, 'user' => $user->id]) }}" wire:navigate>Hold</a>
+                            @if (auth()->user()->role === 'admin')
+                                <a href="{{ route('admin.membership.hold', ['membership' => $membership, 'user' => $user->id]) }}" wire:navigate>Hold</a>
+                            @endif
                             @if (! $membership->addon && in_array($membership->status, ['pending', 'active', 'completed'], true))
                                 <button type="button" wire:click="openAddon({{ $membership->id }})" wire:loading.attr="disabled">Add-on</button>
                             @endif
                         @endif
                         <a href="{{ route('admin.membership.edit', $membership) }}" wire:navigate>Edit Paket</a>
-                        <button type="button" wire:click="delete({{ $membership->id }})" wire:confirm="Apakah Anda yakin ingin menghapus membership ini?" wire:loading.attr="disabled">Hapus Membership</button>
+                        @if (auth()->user()->role === 'admin')
+                            <button type="button" wire:click="delete({{ $membership->id }})" wire:confirm="Apakah Anda yakin ingin menghapus membership ini?" wire:loading.attr="disabled">Hapus Membership</button>
+                        @endif
                     </div>
                 @endif
             </details>

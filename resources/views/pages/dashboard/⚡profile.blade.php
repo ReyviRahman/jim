@@ -162,7 +162,7 @@ new class extends Component
     {
         $user = $this->authenticatedUser();
 
-        if ($user->isHeadCoach() || in_array($user->role, ['admin', 'kasir_gym', 'kasir_minum'], true)) {
+        if ($user->isHeadCoach() || in_array($user->role, ['admin', 'kasir_gym', 'manager_offline', 'kasir_minum'], true)) {
             return 'layouts::admin';
         }
 

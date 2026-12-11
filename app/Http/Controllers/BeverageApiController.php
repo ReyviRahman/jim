@@ -50,7 +50,7 @@ class BeverageApiController extends Controller
 
     public function processSale(Request $request)
     {
-        abort_unless(in_array($request->user()->role, ['admin', 'kasir_gym', 'kasir_minum'], true), 403);
+        abort_unless(in_array($request->user()->role, ['admin', 'kasir_gym', 'manager_offline', 'kasir_minum'], true), 403);
         $request->validate([
             'keterangan_bayar' => ['required', 'in:cash,tf_bca_qris,hutang,deposit,operasional'],
             'checkout_id' => ['nullable', 'uuid'],

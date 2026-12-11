@@ -13,8 +13,8 @@ use Illuminate\Validation\ValidationException;
 final class ExpenseApproval
 {
     public const ROLES = [
-        'gym' => ['admin', 'kasir_gym', 'head_coach'],
-        'beverage' => ['admin', 'kasir_gym', 'kasir_minum'],
+        'gym' => ['admin', 'kasir_gym', 'manager_offline', 'head_coach'],
+        'beverage' => ['admin', 'kasir_gym', 'manager_offline', 'kasir_minum'],
     ];
 
     /** @param array{description: mixed, amount: mixed, expense_date: mixed} $input */

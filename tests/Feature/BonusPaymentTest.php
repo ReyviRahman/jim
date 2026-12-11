@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Exports\RekapBonusExport;
 use App\Models\BonusPayment;
 use App\Models\Membership;
 use App\Models\SalesKonsultan;
@@ -59,6 +60,29 @@ class BonusPaymentTest extends TestCase
         }
 
         $this->assertDatabaseCount('bonus_payments', 0);
+    }
+
+    public function test_manager_offline_can_view_and_export_recap_without_amounts(): void
+    {
+        [, $sales, $membership] = $this->createTwoMembershipScenario();
+        $this->actingAs($this->createUser('manager_offline'));
+
+        $this->get(route('admin.rekap-bonus.detail', $sales))->assertOk();
+        $this->get(route('admin.membership.edit', $membership))->assertOk();
+
+        Livewire::test('pages::dashboard.admin.rekap-bonus.detail', ['user' => $sales])
+            ->call('setDateRange', '2026-08-01 to 2026-08-31')
+            ->assertSee($membership->user->name)
+            ->assertDontSee('Nominal Akhir')
+            ->call('exportExcel')
+            ->assertFileDownloaded();
+
+        $export = new RekapBonusExport($sales->id, '', null, null);
+        $html = $export->view()->render();
+
+        $this->assertStringContainsString(strtoupper($membership->user->name), $html);
+        $this->assertStringNotContainsString('NOMINAL', $html);
+        $this->assertStringNotContainsString('Rp', $html);
     }
 
     public function test_modal_uses_active_date_and_page_search_filters_and_has_required_columns(): void

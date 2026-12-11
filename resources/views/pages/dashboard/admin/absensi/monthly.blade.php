@@ -38,7 +38,7 @@
                 <input id="attendance-search" type="search" wire:model.live.debounce.300ms="search" placeholder="Cari nama karyawan..." class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
             </div>
         </div>
-        @if (auth()->user()->role === 'admin')
+        @if (auth()->user()->can('manage-employee-attendance'))
             <div class="flex flex-wrap items-center gap-3 border-b border-gray-200 px-4 py-3">
                 @if ($selectingAttendance)
                     <span class="text-sm font-semibold" role="status">{{ count($bulkSelection) }} sel dipilih{{ $bulkRole ? ' · '.($roleLabels[$bulkRole] ?? $bulkRole) : '' }}</span>
@@ -134,7 +134,7 @@
                                                 {{ $label }}
                                             </button>
                                         @else
-                                            @if (auth()->user()->role === 'admin')
+                                            @if (auth()->user()->can('manage-employee-attendance'))
                                                 @if ($selectingAttendance)
                                                     @php($selected = isset($bulkSelection[$employee->id.':'.$day->toDateString()]))
                                                     <button type="button" wire:click="toggleAttendanceSelection({{ $employee->id }}, '{{ $day->toDateString() }}')" wire:loading.attr="disabled"
@@ -165,7 +165,7 @@
                 </tbody>
             </table>
         </div>
-        <p class="border-t border-gray-200 px-4 py-3 text-xs text-gray-500">{{ auth()->user()->role === 'admin' ? 'Klik sel untuk mengelola absensi.' : 'Klik sel terisi untuk melihat detail absensi.' }} Tanggal merah menandai hari Minggu, bukan status libur.</p>
+        <p class="border-t border-gray-200 px-4 py-3 text-xs text-gray-500">{{ auth()->user()->can('manage-employee-attendance') ? 'Klik sel untuk mengelola absensi.' : 'Klik sel terisi untuk melihat detail absensi.' }} Tanggal merah menandai hari Minggu, bukan status libur.</p>
     </div>
     @include('pages.dashboard.admin.absensi.cell-editor')
     @include('pages.dashboard.admin.absensi.bulk-editor')

@@ -98,7 +98,7 @@ new #[Layout('layouts::admin')] class extends Component
         
         // --- LOGIKA DEFAULT DROPDOWN ---
         $user = Auth::user();
-        if ($user->role === 'kasir_gym') {
+        if (in_array($user->role, ['kasir_gym', 'manager_offline'], true)) {
             // Jika yang login kasir, otomatis pilih dirinya sendiri
             $this->adminId = $user->id; 
         } else {

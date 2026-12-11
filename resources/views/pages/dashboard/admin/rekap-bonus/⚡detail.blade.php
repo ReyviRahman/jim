@@ -242,6 +242,8 @@ new #[Layout('layouts::admin')] class extends Component
     #[Computed]
     public function totalNominalAkhir()
     {
+        abort_if(auth()->user()?->role === 'manager_offline', 403);
+
         $memberships = $this->getBaseQuery()
             ->with('followUp:id,role')
             ->get(['total_paid', 'follow_up_id', 'follow_up_id_two', 'price_paid', 'normal_price', 'net_price', 'unrecommended_price']);
@@ -745,6 +747,9 @@ new #[Layout('layouts::admin')] class extends Component
 };
 ?>
 
+@php
+    $showAmounts = auth()->user()->role !== 'manager_offline';
+@endphp
 <div class="bonus-recap-page bonus-detail-page">
     @if (session('success'))
         <div class="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700" role="alert">
@@ -853,8 +858,10 @@ new #[Layout('layouts::admin')] class extends Component
                 <col class="w-[3%]">
                 <col class="w-[12%]">
                 <col class="w-[12%]">
-                <col class="w-[10%]">
-                <col class="w-[10%]">
+                @if($showAmounts)
+                    <col class="w-[10%]">
+                    <col class="w-[10%]">
+                @endif
                 <col class="w-[9%]">
                 <col class="w-[9%]">
                 <col class="w-[10%]">
@@ -877,8 +884,10 @@ new #[Layout('layouts::admin')] class extends Component
                             <span class="ml-1">{{ $sortDirection === 'asc' ? '▲' : '▼' }}</span>
                         @endif
                     </th>
-                    <th rowspan="3" class="break-words border border-default-medium px-1.5 py-2 text-right align-middle font-medium">Nominal</th>
-                    <th rowspan="3" class="break-words border border-default-medium px-1.5 py-2 text-right align-middle font-medium">Nominal Akhir</th>
+                    @if($showAmounts)
+                        <th rowspan="3" class="break-words border border-default-medium px-1.5 py-2 text-right align-middle font-medium">Nominal</th>
+                        <th rowspan="3" class="break-words border border-default-medium px-1.5 py-2 text-right align-middle font-medium">Nominal Akhir</th>
+                    @endif
                     <th rowspan="3" class="break-words border border-default-medium px-1.5 py-2 align-middle font-medium">Follow Up 1</th>
                     <th rowspan="3" class="break-words border border-default-medium px-1.5 py-2 align-middle font-medium">Follow Up 2</th>
                     <th class="break-words border border-default-medium px-1.5 py-2 text-center font-medium">Tgl Mulai</th>
@@ -923,28 +932,30 @@ new #[Layout('layouts::admin')] class extends Component
                                 </span>
                             </span>
                         </td>
-                        <td class="flex min-w-0 items-start justify-between gap-4 border-b border-gray-100 px-3 py-2 text-right sm:block xl:table-cell xl:border-0 xl:px-1.5 xl:py-2 xl:align-top">
-                            <span class="font-medium text-gray-500 xl:hidden">Nominal</span>
-                            <span class="min-w-0 break-words sm:block">Rp {{ number_format($nominal, 0, ',', '.') }}</span>
+                        @if($showAmounts)
+                            <td class="flex min-w-0 items-start justify-between gap-4 border-b border-gray-100 px-3 py-2 text-right sm:block xl:table-cell xl:border-0 xl:px-1.5 xl:py-2 xl:align-top">
+                                <span class="font-medium text-gray-500 xl:hidden">Nominal</span>
+                                <span class="min-w-0 break-words sm:block">Rp {{ number_format($nominal, 0, ',', '.') }}</span>
 
-                            @if(auth()->check() && auth()->user()->role === 'admin')
-                                @php
-                                    $priceLabelData = $membership->getPriceLabel();
-                                @endphp
+                                @if(auth()->check() && auth()->user()->role === 'admin')
+                                    @php
+                                        $priceLabelData = $membership->getPriceLabel();
+                                    @endphp
 
-                                @if($priceLabelData)
-                                    <div class="mt-1 flex justify-end sm:justify-start xl:justify-end">
-                                        <span class="break-words rounded-full px-1.5 py-0.5 text-[9px] font-semibold {{ $priceLabelData['color'] }}">
-                                            {{ $priceLabelData['label'] }}
-                                        </span>
-                                    </div>
+                                    @if($priceLabelData)
+                                        <div class="mt-1 flex justify-end sm:justify-start xl:justify-end">
+                                            <span class="break-words rounded-full px-1.5 py-0.5 text-[9px] font-semibold {{ $priceLabelData['color'] }}">
+                                                {{ $priceLabelData['label'] }}
+                                            </span>
+                                        </div>
+                                    @endif
                                 @endif
-                            @endif
-                        </td>
-                        <td class="flex min-w-0 items-start justify-between gap-4 border-b border-gray-100 px-3 py-2 text-right sm:block xl:table-cell xl:border-0 xl:px-1.5 xl:py-2 xl:align-top">
-                            <span class="font-medium text-gray-500 xl:hidden">Nominal Akhir</span>
-                            <span class="min-w-0 break-words font-bold text-emerald-600 sm:block">Rp {{ number_format($nominalAkhir, 0, ',', '.') }}</span>
-                        </td>
+                            </td>
+                            <td class="flex min-w-0 items-start justify-between gap-4 border-b border-gray-100 px-3 py-2 text-right sm:block xl:table-cell xl:border-0 xl:px-1.5 xl:py-2 xl:align-top">
+                                <span class="font-medium text-gray-500 xl:hidden">Nominal Akhir</span>
+                                <span class="min-w-0 break-words font-bold text-emerald-600 sm:block">Rp {{ number_format($nominalAkhir, 0, ',', '.') }}</span>
+                            </td>
+                        @endif
                         <td class="flex min-w-0 items-start justify-between gap-4 border-b border-gray-100 px-3 py-2 sm:block xl:table-cell xl:border-0 xl:px-1.5 xl:py-2 xl:align-top">
                             <span class="font-medium text-gray-500 xl:hidden">Follow Up 1</span>
                             <span class="min-w-0 break-words text-right sm:block sm:text-left xl:text-left">{{ $membership->followUp->name ?? '-' }}</span>
@@ -983,13 +994,13 @@ new #[Layout('layouts::admin')] class extends Component
                     </tr>
                 @empty
                     <tr class="block xl:table-row">
-                        <td colspan="11" class="block px-3 py-8 text-center text-gray-500 xl:table-cell">
+                        <td colspan="{{ $showAmounts ? 11 : 9 }}" class="block px-3 py-8 text-center text-gray-500 xl:table-cell">
                             Belum ada riwayat bonus untuk rentang waktu ini.
                         </td>
                     </tr>
                 @endforelse
             </tbody>
-            @if($this->memberships->count() > 0)
+            @if($showAmounts && $this->memberships->count() > 0)
             <tfoot class="block border-t-2 border-gray-300 bg-gray-100 font-semibold text-gray-900 xl:table-footer-group">
                     <tr class="grid grid-cols-1 xl:table-row">
                         <td colspan="4" class="block px-3 pt-3 text-left xl:table-cell xl:px-1.5 xl:py-2 xl:text-right">

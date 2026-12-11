@@ -71,6 +71,10 @@ new #[Layout('layouts::admin')] class extends Component
             'cleaning_service' => 'Cleaning Service',
         ];
 
+        if (auth()->user()?->role === 'admin') {
+            $roles['manager_offline'] = 'Manager Offline';
+        }
+
         if (User::findOrFail($this->userId)->role === 'admin') {
             return ['admin' => 'Manager'] + $roles;
         }
@@ -120,7 +124,7 @@ new #[Layout('layouts::admin')] class extends Component
         if (auth()->user()?->role === 'admin') {
             $user->is_head_coach = $this->role === 'pt' && $this->is_head_coach;
         } else {
-            abort_if($user->role === 'admin' || $this->is_head_coach !== $user->isHeadCoach()
+            abort_if(in_array($user->role, ['admin', 'manager_offline'], true) || $this->is_head_coach !== $user->isHeadCoach()
                 || ($user->isHeadCoach() && $this->role !== 'pt'), 403);
         }
         $previousRole = $user->role;

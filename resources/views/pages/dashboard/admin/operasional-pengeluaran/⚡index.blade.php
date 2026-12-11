@@ -33,7 +33,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function boot(): void
     {
-        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym'], true), 403);
+        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym', 'manager_offline'], true), 403);
     }
 
     public function mount(): void
@@ -91,7 +91,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function exportExcel(): BinaryFileResponse
     {
-        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym'], true), 403);
+        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym', 'manager_offline'], true), 403);
         $this->validate();
 
         return Excel::download(new OperationalExpenseExport($this->report), 'operasional_pengeluaran_'.now()->format('Y-m-d_His').'.xlsx');

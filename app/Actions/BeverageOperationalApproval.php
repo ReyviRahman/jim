@@ -15,7 +15,7 @@ final class BeverageOperationalApproval
 {
     public function submit(User $user, array $input): BeverageOperationalRequest
     {
-        abort_unless(in_array($user->role, ['admin', 'kasir_gym', 'kasir_minum'], true), 403);
+        abort_unless(in_array($user->role, ['admin', 'kasir_gym', 'manager_offline', 'kasir_minum'], true), 403);
         $data = Validator::make($input, [
             'selected_products' => ['required', 'array', 'min:1', 'max:100'],
             'selected_products.*.beverage_id' => ['required', 'integer', 'distinct', 'exists:beverages,id'],
@@ -138,7 +138,7 @@ final class BeverageOperationalApproval
 
     public function deletePending(User $user, int $id): void
     {
-        abort_unless(in_array($user->role, ['admin', 'kasir_gym', 'kasir_minum'], true), 403);
+        abort_unless(in_array($user->role, ['admin', 'kasir_gym', 'manager_offline', 'kasir_minum'], true), 403);
 
         DB::transaction(function () use ($user, $id): void {
             $request = BeverageOperationalRequest::lockForUpdate()->findOrFail($id);

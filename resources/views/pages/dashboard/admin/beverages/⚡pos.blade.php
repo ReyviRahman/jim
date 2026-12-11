@@ -38,7 +38,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function getOperationalRequestsProperty(): \Illuminate\Contracts\Pagination\LengthAwarePaginator
     {
-        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym', 'kasir_minum'], true), 403);
+        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym', 'manager_offline', 'kasir_minum'], true), 403);
         return \App\Models\BeverageOperationalRequest::with(['items', 'decider'])
             ->when(auth()->user()->role !== 'admin', fn ($query) => $query->where('requested_by', auth()->id()))
             ->where('status', in_array($this->approvalStatus, ['pending', 'approved', 'rejected'], true) ? $this->approvalStatus : 'pending')

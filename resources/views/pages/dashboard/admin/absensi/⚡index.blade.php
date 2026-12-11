@@ -456,6 +456,7 @@ session()->flash('success', "Berhasil Check-In: {$user->name}. {$infoSesi}");
                                     {{ match ($attendance->user->role) {
                                         'pt' => 'PT',
                                         'kasir_gym' => 'Kasir Gym',
+                                        'manager_offline' => 'Manager Offline',
                                         'kasir_minum' => 'Kasir Minuman',
                                         'head_coach' => 'Head Coach',
                                         default => \Illuminate\Support\Str::headline($attendance->user->role),

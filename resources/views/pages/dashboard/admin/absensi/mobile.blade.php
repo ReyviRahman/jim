@@ -51,10 +51,10 @@
                                         },
                                     };
                                     $selected = isset($bulkSelection[$employee->id.':'.$day->toDateString()]);
-                                    $canSelect = auth()->user()->role === 'admin' && $selectingAttendance && $record === null;
+                                    $canSelect = auth()->user()->can('manage-employee-attendance') && $selectingAttendance && $record === null;
                                     $disabled = $selectingAttendance
                                         ? ! $canSelect || ($bulkRole !== null && $employee->role !== $bulkRole)
-                                        : $record === null && auth()->user()->role !== 'admin';
+                                        : $record === null && auth()->user()->cannot('manage-employee-attendance');
                                     $description = $pending ? 'Belum masuk' : ($record?->status->label() ?? 'Belum ada data');
                                 @endphp
                                 <button type="button" wire:key="mobile-day-{{ $employee->id }}-{{ $day->toDateString() }}"

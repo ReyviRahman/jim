@@ -89,7 +89,7 @@ trait EmployeeAttendanceMonth
             $user->id => app(EmployeeAttendanceRepayments::class)->calculate($user->employeeAttendances),
         ]);
 
-        $rolePriority = array_flip(['kasir_gym', 'sales', 'pt', 'cleaning_service']);
+        $rolePriority = array_flip(['kasir_gym', 'manager_offline', 'sales', 'pt', 'cleaning_service']);
 
         return [
             'monthLabel' => $start->locale('id')->translatedFormat('F Y'),

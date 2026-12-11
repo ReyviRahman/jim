@@ -208,6 +208,24 @@ class HeadCoachAccessTest extends TestCase
             ->assertSeeHtml('href="'.route('admin.absensi-karyawan.index').'"');
     }
 
+    public function test_manager_offline_cannot_open_restricted_gym_management_pages(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'manager_offline']));
+
+        $sidebar = $this->get(route('admin.absensi-karyawan.index'))
+            ->assertOk()
+            ->assertSeeHtml('href="'.route('admin.absensi.index').'"')
+            ->assertSeeHtml('href="'.route('admin.operasional-pengeluaran.index').'"');
+        foreach (['admin.dashboard', 'admin.akun.member.index', 'admin.penjualan.index', 'admin.pt-berjalan.index'] as $route) {
+            $this->get(route($route))->assertForbidden();
+            $sidebar->assertDontSeeHtml('href="'.route($route).'"');
+        }
+
+        $this->get(route('admin.pt-berjalan.unassigned'))->assertForbidden();
+        $this->get(route('admin.pt-berjalan.coach', 1))->assertForbidden();
+        $this->get(route('admin.riwayat.index'))->assertOk();
+    }
+
     public function test_employee_attendance_requires_login(): void
     {
         $this->get(route('admin.absensi-karyawan.index'))->assertRedirect(route('login'));

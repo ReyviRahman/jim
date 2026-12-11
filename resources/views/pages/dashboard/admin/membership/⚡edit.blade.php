@@ -153,7 +153,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function mount($id)
     {
-        abort_unless(auth()->user()?->role === 'admin' || auth()->user()?->isHeadCoach(), 403);
+        abort_unless(auth()->user()?->can('edit-membership-history') || auth()->user()?->isHeadCoach(), 403);
         $this->membershipId = $id;
         $this->redirectTo = request()->query('redirect_to', '');
         $this->redirectId = request()->query('redirect_id', '');
@@ -546,7 +546,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function save(StoreCompressedPaymentProof $storeCompressedPaymentProof, StoreMembershipWaivers $storeMembershipWaivers)
     {
-        abort_unless(auth()->user()?->role === 'admin' || auth()->user()?->isHeadCoach(), 403);
+        abort_unless(auth()->user()?->can('edit-membership-history') || auth()->user()?->isHeadCoach(), 403);
         $members = $this->membership->members()->get()->prepend($this->membership->user()->first())->filter()->unique('id');
         $validatedWaivers = $storeMembershipWaivers->validate($members, $this->waivers);
         $this->admin_fee = blank($this->admin_fee) ? 0 : $this->admin_fee;

@@ -1,12 +1,13 @@
 <table>
     @php
         $user = auth()->user();
+        $showAmounts = $user?->role !== 'manager_offline';
         $canSeeAdminColumns = $user->role === 'admin' || $user->isHeadCoach();
     @endphp
 
     {{-- BARIS 1: JUDUL BESAR --}}
     <tr>
-        <td colspan="{{ $canSeeAdminColumns ? 10 : 9 }}" style="text-align: center; border: 2px solid #000000; font-size: 14px;">
+        <td colspan="{{ $showAmounts ? ($canSeeAdminColumns ? 10 : 9) : 7 }}" style="text-align: center; border: 2px solid #000000; font-size: 14px;">
             PERHITUNGAN BONUS TARGET {{ $titleDate }}
         </td>
     </tr>
@@ -18,8 +19,10 @@
         <td rowspan="3" style="text-align: center; vertical-align: middle; background-color: #fce4d6; border: 2px solid #000000;">TGL BAYAR</td>
         <td rowspan="3" style="text-align: center; vertical-align: middle; background-color: #fce4d6; border: 2px solid #000000;">PAKET MEMBERSHIP</td>
         <td rowspan="3" style="text-align: center; vertical-align: middle; background-color: #fce4d6; border: 2px solid #000000;">NAMA SESUAI KTP</td>
-        <td rowspan="3" style="text-align: center; vertical-align: middle; background-color: #fce4d6; border: 2px solid #000000;">NOMINAL</td>
-        <td rowspan="3" style="text-align: center; vertical-align: middle; background-color: #fce4d6; border: 2px solid #000000;">NOMINAL AKHIR</td>
+        @if($showAmounts)
+            <td rowspan="3" style="text-align: center; vertical-align: middle; background-color: #fce4d6; border: 2px solid #000000;">NOMINAL</td>
+            <td rowspan="3" style="text-align: center; vertical-align: middle; background-color: #fce4d6; border: 2px solid #000000;">NOMINAL AKHIR</td>
+        @endif
         @if($canSeeAdminColumns)
             <td rowspan="3" style="text-align: center; vertical-align: middle; background-color: #fce4d6; border: 2px solid #000000;">KATEGORI HARGA</td>
         @endif
@@ -49,7 +52,7 @@
             $kategoriHarga = $priceLabelData['label'] ?? '-';
 
             $isDibagiDua = $nominalAkhir < $nominal;
-            $bgColor = $isDibagiDua ? '#FF0000' : '#ffffff';
+            $bgColor = $showAmounts && $isDibagiDua ? '#FF0000' : '#ffffff';
 
             $tglMulai = $membership->start_date ? \Carbon\Carbon::parse($membership->start_date)->locale('id')->translatedFormat('l, F d, Y') : 'BELUM AKTIF';
             $endDate = $membership->type === 'pt' ? $membership->pt_end_date : $membership->membership_end_date;
@@ -74,12 +77,14 @@
                 {{ strtoupper($membership->user->name ?? '-') }}
             </td>
             
-            <td style="background-color: {{ $bgColor }}; border: 1px solid #000000; text-align: right;">
-                Rp{{ number_format($nominal, 0, ',', '.') }}
-            </td>
-            <td style="background-color: {{ $bgColor }}; border: 1px solid #000000; text-align: right;">
-                Rp{{ number_format($nominalAkhir, 0, ',', '.') }}
-            </td>
+            @if($showAmounts)
+                <td style="background-color: {{ $bgColor }}; border: 1px solid #000000; text-align: right;">
+                    Rp{{ number_format($nominal, 0, ',', '.') }}
+                </td>
+                <td style="background-color: {{ $bgColor }}; border: 1px solid #000000; text-align: right;">
+                    Rp{{ number_format($nominalAkhir, 0, ',', '.') }}
+                </td>
+            @endif
             @if($canSeeAdminColumns)
                 <td style="background-color: {{ $bgColor }}; border: 1px solid #000000; text-align: center;">
                     {{ strtoupper($kategoriHarga) }}
@@ -95,7 +100,7 @@
     @endforeach
 
     {{-- BARIS TOTAL --}}
-    @if($memberships->count() > 0)
+    @if($showAmounts && $memberships->count() > 0)
         <tr>
             <td colspan="6" style="text-align: right; font-weight: bold; background-color: #fce4d6; border: 2px solid #000000;">
                 TOTAL KESELURUHAN NOMINAL AKHIR:

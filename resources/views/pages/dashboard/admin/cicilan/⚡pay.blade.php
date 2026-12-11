@@ -277,7 +277,9 @@ new #[Layout('layouts::admin')] class extends Component
             DB::commit();
 
             session()->flash('success', $isLunas ? 'Pembayaran berhasil dan tagihan LUNAS! Akses gym sudah aktif.' : 'Pembayaran cicilan berhasil dicatat.');
-            return $this->redirectRoute('admin.penjualan.index', navigate: true);
+            $route = auth()->user()->can('access-gym-management-pages') ? 'admin.penjualan.index' : 'admin.riwayat.index';
+
+            return $this->redirectRoute($route, navigate: true);
 
         } catch (\Throwable $e) {
             DB::rollBack();

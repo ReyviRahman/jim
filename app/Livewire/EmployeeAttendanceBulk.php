@@ -131,6 +131,6 @@ trait EmployeeAttendanceBulk
 
     private function authorizeBulkAttendance(): void
     {
-        abort_unless($this->employeesOnly && auth()->user()?->role === 'admin', 403);
+        abort_unless($this->employeesOnly && auth()->user()?->can('manage-employee-attendance'), 403);
     }
 }

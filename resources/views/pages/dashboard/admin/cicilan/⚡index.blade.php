@@ -48,7 +48,7 @@ new #[Layout('layouts::admin')] class extends Component
     private function setInstallmentExpired(int $id, bool $expired): void
     {
         $actor = auth()->user();
-        abort_unless($actor && (in_array($actor->role, ['admin', 'kasir_gym'], true) || $actor->isHeadCoach()), 403);
+        abort_unless($actor && (in_array($actor->role, ['admin', 'kasir_gym', 'manager_offline'], true) || $actor->isHeadCoach()), 403);
         $this->resetValidation();
         $this->successMessage = '';
         DB::transaction(function () use ($id, $expired): void {

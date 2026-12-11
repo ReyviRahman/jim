@@ -31,7 +31,7 @@
                     <button type="button" wire:click="$set('confirmingCellDeletion', false)" class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm">Batal</button>
                 </div>
             </div>
-        @elseif ($editingCell && auth()->user()->role === 'admin')
+        @elseif ($editingCell && auth()->user()->can('manage-employee-attendance'))
             <form wire:submit="saveAttendanceCell" class="mt-5 space-y-4">
                 <div>
                     <label for="cell-status" class="mb-1 block text-sm font-semibold">Status</label>
@@ -118,7 +118,7 @@
                     <dt class="text-gray-500">Catatan</dt><dd class="whitespace-pre-wrap break-words">{{ $cellDetail['notes'] }}</dd>
                 @endif
             </dl>
-            @if (auth()->user()->role === 'admin')
+            @if (auth()->user()->can('manage-employee-attendance'))
                 <div class="mt-6 flex gap-3">
                     <button type="button" wire:click="editAttendanceCell" class="rounded-lg bg-[#FFED00] px-4 py-2 font-semibold">Edit</button>
                     @if ($cellRevision !== null)

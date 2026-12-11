@@ -21,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 
 final class MembershipOperationalApproval
 {
-    public const ROLES = ['admin', 'kasir_gym', 'head_coach'];
+    public const ROLES = ['admin', 'kasir_gym', 'manager_offline', 'head_coach'];
 
     /** @param array<string, mixed> $input
      * @param  array<int, array{accepted?: bool, signature?: string|null}>  $waivers

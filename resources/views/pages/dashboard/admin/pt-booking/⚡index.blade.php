@@ -34,7 +34,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function boot(): void
     {
-        abort_unless(auth()->check() && (in_array(auth()->user()->role, ['admin', 'kasir_gym'], true) || auth()->user()->isHeadCoach()), 403);
+        abort_unless(auth()->check() && (in_array(auth()->user()->role, ['admin', 'kasir_gym', 'manager_offline'], true) || auth()->user()->isHeadCoach()), 403);
     }
 
     #[Computed]
@@ -188,7 +188,7 @@ new #[Layout('layouts::admin')] class extends Component
             @if ($search !== '')
                 <button type="button" wire:click="$set('search', '')" class="pt-booking-cta">Hapus pencarian</button>
             @else
-                <a href="{{ route('admin.akun.member.index') }}" wire:navigate class="pt-booking-cta">
+                <a href="{{ route(auth()->user()->can('access-gym-management-pages') ? 'admin.akun.member.index' : 'admin.riwayat.index') }}" wire:navigate class="pt-booking-cta">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16" /></svg>
                     Booking PT Sekarang
                 </a>

@@ -27,7 +27,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function mount()
     {
-        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym', 'kasir_minum'], true), 403);
+        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym', 'manager_offline', 'kasir_minum'], true), 403);
         $this->tanggal_order = now('Asia/Jakarta')->toDateString();
         $this->tanggal_menerima = $this->tanggal_order;
         $this->addItem();

@@ -18,6 +18,7 @@ class Shift extends Model
         'admin' => 'Manager',
         'pt' => 'Personal Trainer',
         'kasir_gym' => 'Kasir Gym',
+        'manager_offline' => 'Manager Offline',
         'kasir_minum' => 'Kasir Minuman',
         'sales' => 'Sales',
         'cleaning_service' => 'Cleaning Service',

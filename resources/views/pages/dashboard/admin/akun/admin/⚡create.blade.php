@@ -45,7 +45,7 @@ new #[Layout('layouts::admin')] class extends Component
     #[Validate('required_unless:role,sales,cleaning_service|min:6')]
     public $password = '';
 
-    #[Validate('required|in:kasir_gym,kasir_minum,pt,sales,cleaning_service')]
+    #[Validate('required|in:kasir_gym,manager_offline,kasir_minum,pt,sales,cleaning_service')]
     public $role = 'kasir_gym';
 
     public $shift = null;
@@ -83,7 +83,7 @@ new #[Layout('layouts::admin')] class extends Component
     {
         $this->validate();
 
-        abort_if($this->is_head_coach && auth()->user()?->role !== 'admin', 403);
+        abort_if(($this->is_head_coach || $this->role === 'manager_offline') && auth()->user()?->role !== 'admin', 403);
         $photoPath = null;
         if ($this->photo) {
             $photoPath = $this->photo->store('profile-photos', 'public');
@@ -216,6 +216,9 @@ new #[Layout('layouts::admin')] class extends Component
                     <select id="role" wire:model.live='role'
                         class="block w-full px-3 py-2.5 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs placeholder:text-body">
                         <option value="kasir_gym">Kasir Gym</option>
+                        @if (auth()->user()?->role === 'admin')
+                            <option value="manager_offline">Manager Offline</option>
+                        @endif
                         <option value="kasir_minum">Kasir Minuman</option>
                         <option value="pt">Personal Trainer</option>
                         <option value="sales">Sales</option>

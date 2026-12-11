@@ -127,6 +127,10 @@ new #[Layout('layouts::admin')] class extends Component
 
         session()->flash('success', 'Data member berhasil diperbarui.');
 
+        if (auth()->user()->cannot('access-gym-management-pages')) {
+            return redirect()->route('admin.riwayat.detail', $this->user);
+        }
+
         return redirect()->route('admin.akun.member.index');
     }
 };

@@ -19,7 +19,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     private function addonMembership(int $id): Membership
     {
-        abort_unless(auth()->user()?->role === 'admin', 403);
+        abort_unless(auth()->user()?->can('edit-membership-history'), 403);
 
         return Membership::where(function ($query): void {
             $query->where('user_id', $this->user->id)
@@ -71,7 +71,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function submitAddon(): void
     {
-        abort_unless(auth()->user()?->role === 'admin', 403);
+        abort_unless(auth()->user()?->can('edit-membership-history'), 403);
         abort_if($this->addonMembershipId === null, 422);
         \Illuminate\Support\Facades\DB::transaction(function (): void {
             $membership = $this->addonMembership($this->addonMembershipId);

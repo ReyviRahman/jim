@@ -33,7 +33,7 @@
                 $user = auth()->user();
                 $userRole = $user?->role ?? '';
                 $isAdmin = $userRole === 'admin';
-                $isKasir = $userRole === 'kasir_gym';
+                $isKasir = in_array($userRole, ['kasir_gym', 'manager_offline'], true);
                 $isHeadCoach = $user?->isHeadCoach() ?? false;
                 $isKasirMinum = $userRole === 'kasir_minum';
                 $isAdminOrKasir = $isAdmin || $isKasir;
@@ -41,6 +41,7 @@
 
             <ul class="gym-sidebar-menu">
                 @if($isAdminOrKasir)
+                @can('access-gym-management-pages')
                 <li>
                     <x-sidebar-item :href="route('admin.dashboard')" :active="request()->routeIs('admin.dashboard')" title="Dashboard" description="Ringkasan aktivitas gym">
                             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -51,6 +52,7 @@
                         </svg>
                         </x-sidebar-item>
                 </li>
+                @endcan
                 <li>
                     <x-sidebar-item :href="route('admin.absensi.index')" :active="request()->routeIs('admin.absensi.*')" title="Absensi" description="Scan QR / check-in gym">
                             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"><path fill="currentColor" d="M13 21v-2h2v2zm-2-2v-5h2v5zm8-3v-4h2v4zm-2-4v-2h2v2zM5 14v-2h2v2zm-2-2v-2h2v2zm9-7V3h2v2zM4.5 7.5h3v-3h-3zM3 9V3h6v6zm1.5 10.5h3v-3h-3zM3 21v-6h6v6zM16.5 7.5h3v-3h-3zM15 9V3h6v6zm2 12v-3h-2v-2h4v3h2v2zm-4-7v-2h4v2zm-4 0v-2H7v-2h6v2h-2v2zm1-5V5h2v2h2v2zM5.25 6.75v-1.5h1.5v1.5zm0 12v-1.5h1.5v1.5zm12-12v-1.5h1.5v1.5z"/></svg>
@@ -103,7 +105,7 @@
                 </ul>
             @endif
 
-            @if ($isKasir)
+            @if ($userRole === 'kasir_gym')
                 <x-sidebar-category>MASTER</x-sidebar-category>
                 <ul class="gym-sidebar-menu">
                     <li>
@@ -153,11 +155,13 @@
                 </li>
                 @endif
                 @if($isAdminOrKasir)
+                @can('access-gym-management-pages')
                 <li>
                     <x-sidebar-item :href="route('admin.penjualan.index')" :active="request()->routeIs('admin.penjualan.*')" title="Penjualan" description="Riwayat transaksi penjualan">
                             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"><defs><path id="IconifyId19cd1360bf6bf2f9f1" d="M21.5 11v10h-19V11z"/></defs><g fill="none"><use href="#IconifyId19cd1360bf6bf2f9f1"/><path d="M12 13.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 0 1 0-5m5.136-7.209L19 5.67l1.824 5.333H3.002L3 11.004L14.146 2.1z"/><path stroke="currentColor" stroke-linecap="square" stroke-width="2" d="M21 11.003h-.176L19.001 5.67L3.354 11.003L3 11m-.5.004H3L14.146 2.1l2.817 3.95"/><g stroke="currentColor" stroke-linecap="square" stroke-width="2"><path d="M14.5 16a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0Z"/><use href="#IconifyId19cd1360bf6bf2f9f1"/><path d="M2.5 11h2a2 2 0 0 1-2 2zm19 0h-2a2 2 0 0 0 2 2zm-19 10h2.002A2 2 0 0 0 2.5 18.998zm19 0h-2a2 2 0 0 1 2-2z"/></g></g></svg>
                         </x-sidebar-item>
                 </li>
+                @endcan
                 <li>
                     <x-sidebar-item :href="route('admin.operasional-pengeluaran.index')" :active="request()->routeIs('admin.operasional-pengeluaran.*')" title="Operasional & Pengeluaran" description="Laporan gabungan Gym dan Minuman">
                         <svg class="size-5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 3h16v18H4zM8 8h8M8 12h8M8 16h5"/></svg>
@@ -236,11 +240,13 @@
                             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                         </x-sidebar-item>
                 </li>
+                @can('access-gym-management-pages')
                 <li>
                     <x-sidebar-item :href="route('admin.pt-berjalan.index')" :active="request()->routeIs('admin.pt-berjalan.*')" title="Active Clients" description="Member dengan PT aktif">
                             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"><g fill="currentColor"><path d="M13.75 6.5a2.25 2.25 0 1 0 0-4.5a2.25 2.25 0 0 0 0 4.5m.026 5.747l-.509 2.18l2.621 2.541l1.074 3.757a1 1 0 0 1-1.923.55l-.927-3.243l-4.647-4.505a1 1 0 0 1-.404-.876l.195-2.736c-.693.783-1.379 1.906-1.794 3.36a1 1 0 0 1-1.923-.55c.546-1.911 1.492-3.392 2.47-4.407a7 7 0 0 1 1.482-1.19c.461-.267.992-.478 1.51-.478q.075 0 .149.011q.1-.002.2.007a3.18 3.18 0 0 1 2.567 1.756q.034.046.062.1l1.23 2.264a2 2 0 0 0 1.365 1.007l1.122.225a1 1 0 1 1-.392 1.96l-1.122-.224a4 4 0 0 1-2.406-1.51"/><path d="m8.145 18.404l1.208-3.626l1.596 1.538l-.907 2.72a2 2 0 0 1-.648.93L7.125 21.78a1 1 0 1 1-1.25-1.562z"/></g></svg>
                         </x-sidebar-item>
                 </li>
+                @endcan
                 <li>
                     <x-sidebar-item :href="route('admin.pt-expired.index')" :active="request()->routeIs('admin.pt-expired.*')" title="PT Expired" description="Member PT berakhir">
                             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>

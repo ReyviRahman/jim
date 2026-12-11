@@ -22,7 +22,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function boot(): void
     {
-        abort_unless(auth()->check() && (in_array(auth()->user()->role, ['admin', 'kasir_gym'], true) || auth()->user()->isHeadCoach()), 403);
+        abort_unless(auth()->check() && (in_array(auth()->user()->role, ['admin', 'kasir_gym', 'manager_offline'], true) || auth()->user()->isHeadCoach()), 403);
     }
 
     public function openDetailModal(int $membershipId): void

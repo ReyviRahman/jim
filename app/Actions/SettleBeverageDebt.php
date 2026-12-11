@@ -11,7 +11,7 @@ final class SettleBeverageDebt
 {
     public function execute(int $id, string $method): bool
     {
-        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym', 'kasir_minum'], true), 403);
+        abort_unless(in_array(auth()->user()?->role, ['admin', 'kasir_gym', 'manager_offline', 'kasir_minum'], true), 403);
         Validator::make(['method' => $method], ['method' => ['required', Rule::in(DeleteBeverageSale::SETTLEMENT_METHODS)]])->validate();
 
         return DB::transaction(function () use ($id, $method): bool {

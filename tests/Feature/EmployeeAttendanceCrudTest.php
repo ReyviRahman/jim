@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class EmployeeAttendanceCrudTest extends TestCase
@@ -28,8 +29,12 @@ class EmployeeAttendanceCrudTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'admin']));
     }
 
-    public function test_admin_can_create_read_edit_cancel_delete_and_delete_future_absences(): void
+    #[TestWith(['admin'])]
+    #[TestWith(['manager_offline'])]
+    public function test_authorized_staff_can_create_read_edit_cancel_and_delete_absences(string $role): void
     {
+        $this->actingAs(User::factory()->create(['role' => $role]));
+
         $employee = User::factory()->create(['role' => 'pt', 'shift' => null]);
         $component = $this->page()->set('month', '2026-10')->set('search', $employee->name)
             ->call('openAttendanceCell', $employee->id, '2026-10-01')
