@@ -120,7 +120,7 @@ new #[Layout('layouts::admin')] #[Title('Shift Absen')] class extends Component
     #[Computed]
     public function shifts(): Collection
     {
-        return Shift::orderByDesc('id')->get();
+        return Shift::orderBy('role')->orderBy('start_time')->orderByDesc('id')->get();
     }
 };
 ?>

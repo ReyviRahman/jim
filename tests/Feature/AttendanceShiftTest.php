@@ -63,7 +63,7 @@ class AttendanceShiftTest extends TestCase
             ->set('code', 'ADM-SIANG')->set('name', 'Admin siang')
             ->set('start_time', '14:00')->set('end_time', '22:00')
             ->call('save')->assertHasNoErrors()->assertSee('14:00')->assertDontSee('14:00:00')
-            ->assertSeeInOrder(['Admin siang', 'Admin pagi'])
+            ->assertSeeInOrder(['Admin pagi', 'Admin siang'])
             ->assertSee('wire:confirm=', false);
         $this->assertSame('ADM-SIANG', $shift->fresh()->code);
         $this->assertSame('pt', $shift->fresh()->role);
