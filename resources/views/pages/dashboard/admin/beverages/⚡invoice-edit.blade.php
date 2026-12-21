@@ -17,6 +17,12 @@ new #[Layout('layouts::admin')] class extends Component
 
     #[Locked]
     public bool $stockLinked = false;
+
+    #[Locked]
+    public ?array $correction = null;
+
+    #[Locked]
+    public array $originalPcs = [];
     use WithFileUploads;
 
     #[\Livewire\Attributes\Validate('nullable|image|mimes:jpg,jpeg,png,webp|extensions:jpg,jpeg,png,webp|max:10240')]
@@ -37,6 +43,7 @@ new #[Layout('layouts::admin')] class extends Component
         $inv = BeverageInvoice::with('items')->findOrFail($invoice);
 
         $this->stockLinked = $inv->stock_posted_at !== null;
+        $this->originalPcs = $inv->items->pluck('total_pcs')->all();
         $this->no_faktur = $inv->no_faktur;
         $this->tanggal_order = $inv->tanggal_order->format('Y-m-d');
         $this->tanggal_menerima = $inv->tanggal_menerima?->format('Y-m-d') ?? '';
@@ -134,19 +141,51 @@ new #[Layout('layouts::admin')] class extends Component
         return collect($this->items)->sum('total');
     }
 
-    public function update()
+    public function update(): void
     {
         $this->resetValidation();
-        app(SaveBeverageInvoice::class)->execute([
+        $this->correction = null;
+        if ($this->stockLinked && collect($this->items)->pluck('total_pcs')->all() !== $this->originalPcs) {
+            $this->correction = app(SaveBeverageInvoice::class)->previewCorrection((int) $this->invoiceId, $this->invoiceData());
+            if ($this->correction) {
+                return;
+            }
+        }
+        $this->saveInvoice();
+    }
+
+    public function cancelCorrection(): void
+    {
+        $this->correction = null;
+    }
+
+    public function confirmCorrection(): void
+    {
+        if (!$this->correction) {
+            return;
+        }
+        $confirmation = $this->correction['fingerprint'];
+        $this->correction = null;
+        $this->saveInvoice($confirmation);
+    }
+
+    private function invoiceData(): array
+    {
+        return [
             'no_faktur' => $this->no_faktur, 'tanggal_order' => $this->tanggal_order,
             'tanggal_menerima' => $this->tanggal_menerima, 'diterima_oleh' => $this->diterima_oleh,
             'status' => $this->status, 'metode_pembayaran' => $this->metode_pembayaran,
             'items' => $this->items,
-        ], $this->image, (int) $this->invoiceId);
+        ];
+    }
+
+    private function saveInvoice(?string $confirmation = null): void
+    {
+        app(SaveBeverageInvoice::class)->execute($this->invoiceData(), $this->image, (int) $this->invoiceId, $confirmation);
 
         session()->flash('success', 'Invoice berhasil diperbarui.');
 
-        return $this->redirectRoute('admin.beverages.invoice', navigate: true);
+        $this->redirectRoute('admin.beverages.invoice', navigate: true);
     }
 
     public function with(): array
@@ -175,7 +214,7 @@ new #[Layout('layouts::admin')] class extends Component
             @foreach ($errors->all() as $error) <p>{{ $error }}</p> @endforeach
         </div>
     @endif
-    <p class="mb-4 text-sm text-body">{{ $stockLinked ? 'Produk, total pcs, dan tanggal menerima dikunci karena sudah masuk stok.' : 'Invoice arsip: pengisian total pcs hanya melengkapi informasi pembelian dan tidak mengubah stok.' }}</p>
+    <p class="mb-4 text-sm text-body">{{ $stockLinked ? 'Produk dan tanggal menerima dikunci. Perubahan Total Pcs akan menyesuaikan stok sejak tanggal penerimaan.' : 'Invoice arsip: pengisian total pcs hanya melengkapi informasi pembelian dan tidak mengubah stok.' }}</p>
     @if (! $stockLinked)
         <p class="mb-4 text-sm text-body">Master produk digunakan untuk ringkasan stok di Excel. Item yang belum dipetakan otomatis memilih produk aktif dengan nama paling mirip. Periksa pilihan sebelum menyimpan. Memilih produk tidak mengubah nama barang historis atau menambah stok.</p>
     @endif
@@ -280,15 +319,11 @@ new #[Layout('layouts::admin')] class extends Component
                                         placeholder="0">
                                 </td>
                                 <td class="px-4 py-2 text-center">
-                                    @if ($stockLinked)
-                                        {{ $item['total_pcs'] }}
-                                    @else
-                                        <input type="number" min="1" step="1" aria-label="Total pcs {{ $item['nama_barang'] }}"
-                                            wire:model="items.{{ $index }}.total_pcs"
-                                            class="block w-full px-2 py-2 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs text-center"
-                                            placeholder="Opsional">
-                                        @error('items.' . $index . '.total_pcs') <span class="text-red-500 text-sm">{{ $message }}</span> @enderror
-                                    @endif
+                                    <input type="number" min="1" step="1" aria-label="Total pcs {{ $item['nama_barang'] }}"
+                                        wire:model="items.{{ $index }}.total_pcs" @required($stockLinked)
+                                        class="block w-full min-w-20 px-2 py-2 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs text-center"
+                                        placeholder="{{ $stockLinked ? 'Pcs' : 'Opsional' }}">
+                                    @error('items.' . $index . '.total_pcs') <span class="text-red-500 text-sm">{{ $message }}</span> @enderror
                                 </td>
                                 <td class="px-4 py-2">
                                     <div x-data="{
@@ -363,4 +398,37 @@ new #[Layout('layouts::admin')] class extends Component
             </button>
         </div>
     </form>
+    @if ($correction)
+        <dialog wire:ignore.self x-init="$el.showModal()" x-on:cancel.prevent="$wire.cancelCorrection()"
+            aria-labelledby="correction-title"
+            class="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-neutral-primary p-5 text-sm text-heading shadow-xl backdrop:bg-black/50">
+            <h2 id="correction-title" class="text-lg font-semibold">Konfirmasi Koreksi Stok</h2>
+            <p class="mt-1 text-body">Invoice {{ $no_faktur }} · {{ $invoice->tanggal_menerima->format('d M Y') }}</p>
+            <h3 class="mt-4 font-medium">Perubahan Total Pcs</h3>
+            <ul class="mt-2 divide-y divide-default rounded-lg border border-default">
+                @foreach ($correction['changes'] as $change)
+                    <li class="flex justify-between gap-3 px-3 py-2">
+                        <span>{{ $change['line'] }}. {{ $change['name'] }}</span>
+                        <span class="shrink-0 tabular-nums">{{ $change['from'] }} → {{ $change['to'] }} pcs</span>
+                    </li>
+                @endforeach
+            </ul>
+            <h3 class="mt-4 font-medium">Stok sekarang → setelah koreksi</h3>
+            @foreach ($correction['products'] as $product)
+                <div class="flex justify-between gap-3 py-2">
+                    <span>{{ $product['name'] }}</span>
+                    <span class="shrink-0 tabular-nums">{{ $product['before'] }} → {{ $product['after'] }} pcs
+                        <strong>({{ sprintf('%+d', $product['pcs']) }})</strong>
+                    </span>
+                </div>
+            @endforeach
+            <p class="mt-2 text-xs text-body">Riwayat restock dan stok harian akan disesuaikan sejak tanggal penerimaan.</p>
+            <div class="mt-5 flex justify-end gap-2">
+                <button type="button" autofocus wire:click="cancelCorrection" wire:loading.attr="disabled"
+                    class="rounded-lg border border-default px-4 py-2 font-medium hover:bg-neutral-secondary-medium">Batal</button>
+                <button type="button" wire:click="confirmCorrection" wire:loading.attr="disabled"
+                    class="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700">Simpan Perubahan</button>
+            </div>
+        </dialog>
+    @endif
 </div>

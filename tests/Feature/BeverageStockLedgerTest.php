@@ -58,12 +58,21 @@ class BeverageStockLedgerTest extends TestCase
         $this->assertDatabaseCount('beverage_stock_movements', 2);
         $this->artisan('beverages:open-ledger --confirm-balances')->assertSuccessful();
         $this->assertSame(20, $product->refresh()->opening_balance);
+        $sales = BeverageSale::orderBy('id')->get()->toArray();
+        Livewire::test('pages::dashboard.admin.beverages.invoice-edit', ['invoice' => $invoice->id])
+            ->set('items.0.total_pcs', 6)->call('update')->assertSee('27 → 23 pcs')
+            ->call('confirmCorrection')->assertHasNoErrors();
+        $corrected = iterator_to_array((new BeverageStockLedger)->report(collect([$product->refresh()]), '2030-03-04', '2030-03-06'));
+        $this->assertSame(23, $corrected['2030-03-04'][$product->id]['close']);
+        $this->assertSame(23, $corrected['2030-03-05'][$product->id]['open']);
+        $this->assertSame(23, $product->stok_sekarang);
+        $this->assertSame($sales, BeverageSale::orderBy('id')->get()->toArray());
         $delete = app(DeleteBeverageSale::class);
         $delete->execute($id, $delete->preview($id)['fingerprint']);
         $cancel = app(CancelBeverageInvoice::class);
         $cancel->execute($invoice->id, $cancel->preview($invoice->id)['fingerprint']);
         $this->assertSame(20, $product->refresh()->stok_sekarang);
-        $this->assertDatabaseCount('beverage_stock_movements', 4);
+        $this->assertDatabaseCount('beverage_stock_movements', 5);
         $this->assertDatabaseHas('beverage_stock_movements', ['effective_date' => '2030-03-04', 'created_at' => '2030-03-06 12:00:00', 'reference' => 'sale:'.$id.':cancel']);
     }
 

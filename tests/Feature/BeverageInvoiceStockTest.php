@@ -128,8 +128,48 @@ class BeverageInvoiceStockTest extends TestCase
             ->set('status', 'lunas')->call('update')->assertHasNoErrors();
         $this->assertSame(18500, $invoice->items()->sole()->total);
         $this->assertSame(112, $product->refresh()->stok_sekarang);
-        $edit->set('items.0.total_pcs', 99)->call('update')->assertHasErrors('items');
+        $edit = Livewire::test('pages::dashboard.admin.beverages.invoice-edit', ['invoice' => $invoice->id]);
+        $edit->set('items.0.total_pcs', 99)->call('update')->assertHasNoErrors()
+            ->assertSee('Konfirmasi Koreksi Stok')->assertSee('112 → 199 pcs')->assertSee('(+87)');
         $this->assertSame(12, $invoice->items()->sole()->total_pcs);
+        $edit->call('cancelCorrection')->assertSet('correction', null);
+        $this->assertSame(112, $product->refresh()->stok_sekarang);
+        $edit->call('update')->call('confirmCorrection')->assertHasNoErrors()->assertRedirect();
+        $this->assertSame(199, $product->refresh()->stok_sekarang);
+        $this->assertSame(99, BeverageRestock::query()->sole()->jumlah_tambah);
+        $this->assertSame(18500, $invoice->items()->sole()->total);
+    }
+
+    public function test_correction_combines_duplicate_lines_and_preserves_opening_balance(): void
+    {
+        $product = $this->product();
+        $data = $this->data($product);
+        $data['items'][] = $this->item($product, 5);
+        $invoice = app(SaveBeverageInvoice::class)->execute($data);
+        Livewire::test('pages::dashboard.admin.beverages.invoice-edit', ['invoice' => $invoice->id])
+            ->set('items.0.total_pcs', 3)->set('items.1.total_pcs', 7)
+            ->call('update')->assertSee('117 → 110 pcs')->assertSee('(-7)')
+            ->call('confirmCorrection')->assertHasNoErrors();
+        $this->assertSame([3, 7], BeverageRestock::orderBy('id')->pluck('jumlah_tambah')->all());
+        $this->assertSame(110, $product->refresh()->stok_sekarang);
+        $this->assertSame(100, $this->balance($product, '2026-09-20', 'init'));
+        $this->assertSame(110, $this->balance($product, '2026-09-20', 'last'));
+        $this->assertSame(110, $this->balance($product, '2026-09-23', 'init'));
+    }
+
+    public function test_invalid_negative_or_stale_correction_cannot_change_the_invoice(): void
+    {
+        $product = $this->product();
+        $invoice = app(SaveBeverageInvoice::class)->execute($this->data($product));
+        $page = Livewire::test('pages::dashboard.admin.beverages.invoice-edit', ['invoice' => $invoice->id])
+            ->set('items.0.total_pcs', 0)->call('update')->assertHasErrors('items.0.total_pcs')
+            ->set('items.0.total_pcs', 2)->call('update')->assertHasNoErrors();
+        $product->increment('stok_sekarang');
+        $page->call('confirmCorrection')->assertHasErrors('stock');
+        $product->update(['stok_sekarang' => 5]);
+        $page->call('update')->assertHasErrors('stock')->assertSet('correction', null);
+        $this->assertSame(12, $invoice->items()->sole()->total_pcs);
+        $this->assertSame(12, BeverageRestock::query()->sole()->jumlah_tambah);
     }
 
     public function test_server_rejects_locked_field_and_foreign_item_changes(): void
@@ -216,12 +256,84 @@ class BeverageInvoiceStockTest extends TestCase
         $product = $this->product();
         app(SaveBeverageInvoice::class)->execute($this->data($product));
         $restock = BeverageRestock::query()->sole();
+        $manual = BeverageRestock::create([
+            'beverage_id' => $product->id,
+            'tanggal' => $restock->tanggal,
+            'jumlah_tambah' => 2,
+        ]);
         Livewire::test('pages::dashboard.admin.beverages.restock')
+            ->set('start_date', '')->set('end_date', '')
+            ->assertSeeHtml('>Manual<')
+            ->assertSeeHtml('>Invoice<')
+            ->assertSeeHtml('aria-label="Edit invoice '.$restock->invoiceItem->invoice->no_faktur.'"')
+            ->assertSeeHtml('href="'.route('admin.beverages.invoice.edit', $restock->invoiceItem->invoice->id).'"')
+            ->assertSeeHtml('wire:click="edit('.$manual->id.')"')
+            ->assertSeeHtml('wire:click="confirmDelete('.$manual->id.')"')
+            ->assertDontSeeHtml('wire:click="edit('.$restock->id.')"')
+            ->assertSeeHtml('wire:click="confirmDelete('.$restock->id.')"')
             ->call('edit', $restock->id)->assertHasErrors('stock')
             ->set('editingId', $restock->id)->set('edit_jumlah_tambah', 1)->call('update')->assertHasErrors('stock')
             ->set('deleteId', $restock->id)->call('executeDelete')->assertHasErrors('stock');
         $this->assertModelExists($restock);
         $this->assertSame(112, $product->refresh()->stok_sekarang);
+    }
+
+    public function test_restock_removes_only_selected_item_and_warns_before_deleting_last_invoice_item(): void
+    {
+        $product = $this->product();
+        $other = $this->product();
+        $data = $this->data($product);
+        $data['items'][] = $this->item($other, 5);
+        $invoice = app(SaveBeverageInvoice::class)->execute($data);
+        $first = BeverageRestock::where('beverage_id', $product->id)->sole();
+        $last = BeverageRestock::where('beverage_id', $other->id)->sole();
+        $remainingTotal = $last->invoiceItem->total;
+        $page = Livewire::test('pages::dashboard.admin.beverages.restock')
+            ->set('start_date', '')->set('end_date', '')
+            ->call('confirmDelete', $last->id)->assertSee('Hapus produk ini saja');
+        Livewire::test('pages::dashboard.admin.beverages.restock')
+            ->call('confirmDelete', $first->id)->call('executeDelete')->assertHasNoErrors();
+        $this->assertModelMissing($first);
+        $this->assertModelExists($last);
+        $this->assertSame($remainingTotal, $invoice->refresh()->grand_total);
+        $this->assertSame(100, $product->refresh()->stok_sekarang);
+        $this->assertSame(105, $other->refresh()->stok_sekarang);
+        $page->call('executeDelete')->assertHasErrors('stock')
+            ->call('confirmDelete', $last->id)->assertSee('Ini produk terakhir. Invoice '.$invoice->no_faktur.' juga akan dihapus.')
+            ->assertDontSee('Hapus produk ini saja')
+            ->call('cancelDelete');
+        $this->assertModelExists($invoice);
+        $page->call('confirmDelete', $last->id)->call('executeDelete')->assertHasNoErrors();
+        $this->assertModelMissing($invoice);
+        $this->assertModelMissing($last);
+        $this->assertSame(100, $other->refresh()->stok_sekarang);
+    }
+
+    public function test_restock_modal_resets_to_one_item_and_can_cancel_the_entire_invoice(): void
+    {
+        $product = $this->product();
+        $other = $this->product();
+        $data = $this->data($product);
+        $data['items'][] = $this->item($other, 5);
+        $invoice = app(SaveBeverageInvoice::class)->execute($data);
+        $first = BeverageRestock::where('beverage_id', $product->id)->sole();
+        $second = BeverageRestock::where('beverage_id', $other->id)->sole();
+        $page = Livewire::test('pages::dashboard.admin.beverages.restock')
+            ->call('confirmDelete', $first->id)
+            ->assertSeeHtml('<dialog')->assertSet('deleteScope', 'item')
+            ->assertSee('Hapus seluruh invoice beserta 2 produknya')
+            ->assertSee('12 pcs')->assertSee('5 pcs')
+            ->set('deleteScope', 'invoice')->call('cancelDelete')
+            ->assertDontSeeHtml('<dialog');
+        $this->assertModelExists($invoice);
+        $page->call('confirmDelete', $second->id)->assertSet('deleteScope', 'item')
+            ->set('deleteScope', 'invoice')->call('executeDelete')->assertHasNoErrors()
+            ->assertSet('deleteScope', 'item')->assertDontSeeHtml('<dialog');
+        $this->assertModelMissing($invoice);
+        $this->assertModelMissing($first);
+        $this->assertModelMissing($second);
+        $this->assertSame(100, $product->refresh()->stok_sekarang);
+        $this->assertSame(100, $other->refresh()->stok_sekarang);
     }
 
     public function test_legacy_invoice_edit_and_delete_do_not_change_stock(): void

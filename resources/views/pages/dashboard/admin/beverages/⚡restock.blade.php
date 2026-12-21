@@ -3,6 +3,7 @@
 namespace App\Livewire\Pages\Dashboard\Admin\Beverages;
 
 use App\Actions\BeverageStockLedger;
+use App\Actions\CancelBeverageInvoice;
 use App\Models\Beverage;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
@@ -32,6 +33,11 @@ new #[Layout('layouts::admin')] class extends Component
     public $edit_tanggal = '';
 
     public $deleteId = null;
+
+    #[Locked]
+    public ?array $invoiceDeletion = null;
+
+    public string $deleteScope = 'item';
 
     public $start_date = '';
     public $end_date = '';
@@ -100,6 +106,31 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function executeDelete()
     {
+        abort_unless(auth()->user()?->role === 'admin', 403);
+        if ($pending = $this->invoiceDeletion) {
+            if ($pending['restock'] !== $this->deleteId) {
+                $this->cancelDelete();
+                return;
+            }
+            $whole = $this->deleteScope === 'invoice';
+            if (!in_array($this->deleteScope, ['item', 'invoice'], true) || ($whole && (!$pending['whole_fingerprint'] || $pending['whole_error']))) {
+                $this->addError('deleteScope', 'Pilihan penghapusan tidak tersedia.');
+                return;
+            }
+            $this->cancelDelete();
+            $changed = app(CancelBeverageInvoice::class)->execute(
+                $pending['invoice'],
+                $whole ? $pending['whole_fingerprint'] : $pending['fingerprint'],
+                $whole ? null : $pending['item'],
+            );
+            if ($changed !== null) {
+                $this->addError('stock', $changed['errors'][0] ?? 'Invoice atau stok berubah. Silakan periksa dan konfirmasi ulang.');
+                return;
+            }
+            session()->flash('success', ($whole || $pending['last']) ? 'Invoice beserta produknya berhasil dihapus.' : 'Produk berhasil dihapus dari invoice.');
+            return;
+        }
+
         return \Illuminate\Support\Facades\DB::transaction(function () {
             if (!$this->deleteId) return;
 
@@ -148,13 +179,43 @@ new #[Layout('layouts::admin')] class extends Component
         $this->edit_tanggal = '';
     }
 
-    public function confirmDelete($id)
+    public function confirmDelete(int $id): void
     {
+        abort_unless(auth()->user()?->role === 'admin', 403);
+        $this->cancelDelete();
+        $this->resetValidation('stock');
+        $restock = BeverageRestock::with('invoiceItem')->findOrFail($id);
+        if ($restock->beverage_invoice_item_id) {
+            $invoiceId = $restock->invoiceItem?->beverage_invoice_id;
+            if (!$invoiceId) {
+                $this->addError('stock', 'Invoice tidak tersedia.');
+                return;
+            }
+            $preview = app(CancelBeverageInvoice::class)->previewForRestock($invoiceId, $restock->beverage_invoice_item_id);
+            if ($preview['error_count']) {
+                $this->addError('stock', $preview['errors'][0]);
+                return;
+            }
+            $this->invoiceDeletion = [
+                'restock' => $id,
+                'invoice' => $invoiceId,
+                'item' => $restock->beverage_invoice_item_id,
+                'fingerprint' => $preview['fingerprint'],
+                'last' => $preview['delete_invoice'],
+                'number' => $preview['invoice'],
+                'items' => $preview['items'],
+                'whole_fingerprint' => $preview['whole_fingerprint'],
+                'whole_error' => $preview['whole_error'],
+            ];
+        }
         $this->deleteId = $id;
     }
 
-    public function cancelDelete()
+    public function cancelDelete(): void
     {
+        $this->invoiceDeletion = null;
+        $this->deleteScope = 'item';
+        $this->resetValidation('deleteScope');
         $this->deleteId = null;
     }
 
@@ -365,13 +426,28 @@ new #[Layout('layouts::admin')] class extends Component
                     <tbody>
                         @forelse ($this->restocks as $restock)
                             <tr wire:key="{{ $restock->id }}" class="bg-neutral-primary-soft border-b border-default hover:bg-neutral-secondary-medium">
-                                @if ($restock->id === $this->editingId)
+                                @php
+                                    $invoice = $restock->invoiceItem?->invoice;
+                                    $isEditing = !$restock->beverage_invoice_item_id && $restock->id === $this->editingId;
+                                @endphp
+                                @if ($isEditing)
                                     <td class="px-4 py-3">
                                         <input type="date" wire:model.live="edit_tanggal" class="block w-full px-2 py-1 bg-white border border-default-medium text-heading text-xs rounded-base">
                                     </td>
-                                    <td class="px-4 py-3">{{ $restock->beverage->nama_produk ?? '-' }} @if ($restock->invoiceItem)
-                                    <span class="text-sm">Invoice {{ $restock->invoiceItem->invoice->no_faktur }} — kelola melalui halaman invoice</span>
-                                @endif</td>
+                                @else
+                                    <td class="px-4 py-3">{{ $restock->tanggal->format('d M Y') }}</td>
+                                @endif
+                                <td class="px-4 py-3">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        {{ $restock->beverage->nama_produk ?? '-' }}
+                                        @if ($restock->beverage_invoice_item_id)
+                                            <span class="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">Invoice</span>
+                                        @else
+                                            <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">Manual</span>
+                                        @endif
+                                    </div>
+                                </td>
+                                @if ($isEditing)
                                     <td class="px-4 py-3">
                                         <input type="text" inputmode="numeric" pattern="[0-9]*" wire:model.live="edit_jumlah_tambah" class="block w-20 px-2 py-1 bg-white border border-default-medium text-heading text-xs rounded-base text-center">
                                     </td>
@@ -379,14 +455,14 @@ new #[Layout('layouts::admin')] class extends Component
                                         <input type="text" wire:model.live="edit_keterangan" class="block w-full px-2 py-1 bg-white border border-default-medium text-heading text-xs rounded-base" placeholder="Keterangan">
                                     </td>
                                 @else
-                                    <td class="px-4 py-3">{{ $restock->tanggal->format('d M Y') }}</td>
-                                    <td class="px-4 py-3">{{ $restock->beverage->nama_produk ?? '-' }}</td>
                                     <td class="px-4 py-3 text-center text-emerald-600 font-semibold">+{{ $restock->jumlah_tambah }}</td>
                                     <td class="px-4 py-3 text-xs">{{ $restock->keterangan ?? '-' }}</td>
                                 @endif
                                 <td class="px-4 py-3 text-center">
                                     @if(auth()->check() && auth()->user()->role === 'admin')
-                                        @if ($restock->id === $this->editingId)
+                                        @if ($restock->beverage_invoice_item_id && !$invoice)
+                                            <span class="text-xs text-body">Invoice tidak tersedia</span>
+                                        @elseif ($isEditing)
                                             <div class="flex items-center justify-center gap-1">
                                                 <button type="button" wire:click="update" class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-white bg-emerald-600 border border-emerald-600 rounded-md hover:bg-emerald-700">
                                                     Simpan
@@ -395,9 +471,9 @@ new #[Layout('layouts::admin')] class extends Component
                                                     Batal
                                                 </button>
                                             </div>
-                                        @elseif ($this->deleteId === $restock->id)
+                                        @elseif (!$invoice && $this->deleteId === $restock->id)
                                             <div class="flex items-center justify-center gap-1">
-                                                <span class="text-xs text-red-600 font-medium">Hapus?</span>
+                                                <span class="text-xs font-medium text-red-600">Hapus?</span>
                                                 <button type="button" wire:click="executeDelete" class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-white bg-red-600 border border-red-600 rounded-md hover:bg-red-700">
                                                     Ya
                                                 </button>
@@ -407,11 +483,19 @@ new #[Layout('layouts::admin')] class extends Component
                                             </div>
                                         @else
                                             <div class="flex items-center justify-center gap-1">
-                                                <button type="button" wire:click="edit({{ $restock->id }})" @disabled($restock->beverage_invoice_item_id) class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100">
-                                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-                                                    Edit
-                                                </button>
-                                                <button type="button" wire:click="confirmDelete({{ $restock->id }})" @disabled($restock->beverage_invoice_item_id) class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 focus:ring-2 focus:ring-red-300 transition-colors">
+                                                @if ($invoice)
+                                                    <a href="{{ route('admin.beverages.invoice.edit', $invoice->id) }}" wire:navigate
+                                                        aria-label="Edit invoice {{ $invoice->no_faktur }}"
+                                                        class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100">
+                                                        Edit
+                                                    </a>
+                                                @else
+                                                    <button type="button" wire:click="edit({{ $restock->id }})" class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100">
+                                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+                                                        Edit
+                                                    </button>
+                                                @endif
+                                                <button type="button" wire:click="confirmDelete({{ $restock->id }})" class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 focus:ring-2 focus:ring-red-300 transition-colors">
                                                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
                                                     Hapus
                                                 </button>
@@ -433,4 +517,52 @@ new #[Layout('layouts::admin')] class extends Component
             </div>
         </div>
     </div>
+
+    @if ($invoiceDeletion)
+        <dialog wire:key="delete-invoice-{{ $invoiceDeletion['restock'] }}" wire:ignore.self
+            x-init="$el.showModal()" x-on:cancel.prevent="$wire.cancelDelete()"
+            aria-labelledby="delete-restock-title"
+            class="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-neutral-primary p-5 text-sm text-heading shadow-xl backdrop:bg-black/50">
+            <h2 id="delete-restock-title" class="text-lg font-semibold">Hapus Restock</h2>
+            <p class="mt-1 text-body">Invoice {{ $invoiceDeletion['number'] }}</p>
+            <ul class="my-4 max-h-48 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+                @foreach ($invoiceDeletion['items'] as $item)
+                    <li class="flex justify-between gap-3 px-3 py-2">
+                        <span>{{ $item['nama_barang'] }}
+                            @if ($item['id'] === $invoiceDeletion['item'])
+                                <span class="text-xs font-medium text-blue-600">(dipilih)</span>
+                            @endif
+                        </span>
+                        <span class="shrink-0 font-medium">{{ $item['total_pcs'] }} pcs</span>
+                    </li>
+                @endforeach
+            </ul>
+            @if ($invoiceDeletion['last'])
+                <p class="font-medium text-red-600">Ini produk terakhir. Invoice {{ $invoiceDeletion['number'] }} juga akan dihapus. Lanjutkan?</p>
+            @else
+                <fieldset class="space-y-2">
+                    <legend class="mb-2 font-medium">Pilih tindakan</legend>
+                    <label class="flex cursor-pointer items-center gap-2">
+                        <input type="radio" name="deleteScope" wire:model="deleteScope" value="item">
+                        Hapus produk ini saja
+                    </label>
+                    <label class="flex items-center gap-2 text-red-600">
+                        <input type="radio" name="deleteScope" wire:model="deleteScope" value="invoice" @disabled($invoiceDeletion['whole_error'])>
+                        Hapus seluruh invoice beserta {{ count($invoiceDeletion['items']) }} produknya
+                    </label>
+                    @if ($invoiceDeletion['whole_error'])
+                        <p class="text-xs text-red-600">{{ $invoiceDeletion['whole_error'] }}</p>
+                    @endif
+                    @error('deleteScope') <p role="alert" class="text-red-600">{{ $message }}</p> @enderror
+                </fieldset>
+            @endif
+            <p class="mt-3 text-xs text-body">Stok akan disesuaikan otomatis. Penghapusan tidak dapat dibatalkan.</p>
+            <div class="mt-5 flex justify-end gap-2">
+                <button type="button" autofocus wire:click="cancelDelete" wire:loading.attr="disabled"
+                    class="rounded-lg border border-default px-4 py-2 font-medium hover:bg-neutral-secondary-medium">Batal</button>
+                <button type="button" wire:click="executeDelete" wire:loading.attr="disabled"
+                    class="rounded-lg bg-red-600 px-4 py-2 font-medium text-white hover:bg-red-700">Konfirmasi Hapus</button>
+            </div>
+        </dialog>
+    @endif
 </div>
