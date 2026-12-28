@@ -1630,9 +1630,11 @@ new #[Layout('layouts::admin')] class extends Component
                             if ($membership?->pt_end_date && $booking->booking_date->gt($membership->pt_end_date) && $membership->hasRenewalSuccessor()) {
                                 $renewal = $membership->renewalSuccessor;
                             }
+                            $validityPackage = $renewal ?? $membership;
+                            $endDate = $validityPackage?->pt_end_date ?? $validityPackage?->membership_end_date;
                         @endphp
                         @if($renewal)
-                            <p class="mb-4 text-sm text-brand">Renewal dari <a class="underline underline-offset-2" href="{{ route('admin.riwayat.detail', $renewal->user_id) }}#membership-{{ $renewal->id }}">{{ $renewal->package_name ?: ($renewal->pt_package_name_snapshot ?: $renewal->ptPackage?->name ?: $renewal->gym_package_name_snapshot ?: $renewal->gymPackage?->name ?: 'paket #'.$renewal->id) }}</a></p>
+                            <p class="mb-4 text-sm text-brand">Renewal <a class="underline underline-offset-2" href="{{ route('admin.riwayat.detail', $renewal->user_id) }}#membership-{{ $renewal->id }}">{{ $renewal->package_name ?: ($renewal->pt_package_name_snapshot ?: $renewal->ptPackage?->name ?: $renewal->gym_package_name_snapshot ?: $renewal->gymPackage?->name ?: 'paket #'.$renewal->id) }}</a></p>
                         @endif
                         <div class="grid grid-cols-2 gap-5">
                             <div class="flex items-center gap-5">
@@ -1641,7 +1643,7 @@ new #[Layout('layouts::admin')] class extends Component
                                 </div>
                                 <div><div class="booking-detail-label">Tanggal Mulai</div><div class="text-xl font-semibold mt-1">{{ $membership?->start_date?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }}</div></div>
                             </div>
-                            <div class="border-l border-white/10 pl-3 sm:pl-6"><div class="booking-detail-label">Tanggal Berakhir</div><div class="text-xl font-semibold mt-1">{{ $membership?->pt_end_date?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }}</div></div>
+                            <div class="border-l border-white/10 pl-3 sm:pl-6"><div class="booking-detail-label">Tanggal Berakhir</div><div class="text-xl font-semibold mt-1">{{ $endDate?->locale('id')->isoFormat('D MMM YYYY') ?? '-' }}</div></div>
                         </div>
                     </div>
 

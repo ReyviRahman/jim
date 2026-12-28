@@ -260,6 +260,24 @@ class PtStudioBookingTest extends TestCase
         return [[10, 9, 1, 10], [10, 0, 10, 100], [0, 0, 0, 0], [3, 2, 1, 33]];
     }
 
+    public function test_admin_booking_detail_shows_renewal_end_date_after_pt_expires(): void
+    {
+        $renewal = $this->membership([
+            'is_renewal' => true, 'package_name' => '3 BULAN',
+            'pt_end_date' => null, 'membership_end_date' => '2027-03-31',
+        ]);
+        $membership = $this->membership(['user_id' => $renewal->user_id, 'renewal_from' => $renewal->id]);
+        $booking = $this->booking($membership, '2026-10-22 09:00');
+
+        Livewire::actingAs(User::factory()->create(['role' => 'admin']))
+            ->test('pages::dashboard.admin.booking-jadwal.index')
+            ->call('openDetailModal', $booking->id)
+            ->assertSeeText('Renewal 3 BULAN')
+            ->assertDontSeeText('Renewal dari')
+            ->assertSeeText('31 Mar 2027')
+            ->assertDontSeeText('21 Okt 2026');
+    }
+
     public function test_admin_booking_detail_handles_unavailable_membership(): void
     {
         $membership = $this->membership();
