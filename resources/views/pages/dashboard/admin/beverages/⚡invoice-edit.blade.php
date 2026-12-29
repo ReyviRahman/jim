@@ -3,6 +3,7 @@
 namespace App\Livewire\Pages\Dashboard\Admin\Beverages;
 
 use App\Models\BeverageInvoice;
+use App\Livewire\Concerns\CalculatesInvoicePieces;
 use App\Actions\SaveBeverageInvoice;
 use App\Models\Beverage;
 use Livewire\WithFileUploads;
@@ -23,9 +24,10 @@ new #[Layout('layouts::admin')] class extends Component
 
     #[Locked]
     public array $originalPcs = [];
+    use CalculatesInvoicePieces;
     use WithFileUploads;
 
-    #[\Livewire\Attributes\Validate('nullable|image|mimes:jpg,jpeg,png,webp|extensions:jpg,jpeg,png,webp|max:10240')]
+    #[\Livewire\Attributes\Validate('nullable|image|mimes:jpg,jpeg,png,webp|extensions:jpg,jpeg,png,webp|max:10240', message: SaveBeverageInvoice::PHOTO_MESSAGES)]
     public $image;
 
     public $no_faktur = '';
@@ -302,7 +304,7 @@ new #[Layout('layouts::admin')] class extends Component
                                     @else
                                         <input type="text" wire:model="items.{{ $index }}.nama_barang" class="block w-full px-3 py-2 border rounded-base">
                                         <label for="master-product-{{ $index }}" class="block text-sm">Master Produk</label>
-                                        <select id="master-product-{{ $index }}" wire:model="items.{{ $index }}.beverage_id" class="block w-full px-3 py-2 border rounded-base">
+                                        <select id="master-product-{{ $index }}" wire:model.live="items.{{ $index }}.beverage_id" class="block w-full px-3 py-2 border rounded-base">
                                             <option value="">Belum dipetakan</option>
                                             @foreach ($products as $product)
                                                 <option value="{{ $product->id }}">{{ $product->nama_produk }}{{ $product->trashed() ? ' (Nonaktif)' : '' }}</option>
@@ -314,16 +316,11 @@ new #[Layout('layouts::admin')] class extends Component
                                 <td class="px-4 py-2">
                                     <input type="text" inputmode="numeric" pattern="[0-9]*"
                                         wire:model.live="items.{{ $index }}.qty"
-                                        wire:keyup="recalculateTotal({{ $index }})"
                                         class="block w-full px-2 py-2 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs text-center"
                                         placeholder="0">
                                 </td>
                                 <td class="px-4 py-2 text-center">
-                                    <input type="number" min="1" step="1" aria-label="Total pcs {{ $item['nama_barang'] }}"
-                                        wire:model="items.{{ $index }}.total_pcs" @required($stockLinked)
-                                        class="block w-full min-w-20 px-2 py-2 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs text-center"
-                                        placeholder="{{ $stockLinked ? 'Pcs' : 'Opsional' }}">
-                                    @error('items.' . $index . '.total_pcs') <span class="text-red-500 text-sm">{{ $message }}</span> @enderror
+                                    @include('pages.dashboard.admin.beverages.invoice-pieces', ['required' => $stockLinked])
                                 </td>
                                 <td class="px-4 py-2">
                                     <div x-data="{

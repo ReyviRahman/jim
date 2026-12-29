@@ -63,7 +63,11 @@ class BeverageInvoiceConcurrencyTest extends TestCase
         try {
             BeverageInvoice::query()->lockForUpdate()->findOrFail($invoice->id);
             $process->start();
-            $process->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'ready'));
+            while ($process->isRunning() && ! str_contains($process->getOutput(), 'ready')) {
+                $process->checkTimeout();
+                usleep(10000);
+            }
+            $this->assertStringContainsString('ready', $process->getOutput(), $process->getErrorOutput());
             usleep(200000);
             $this->assertTrue($process->isRunning(), $process->getErrorOutput());
             $this->assertNull(app(CancelBeverageInvoice::class)->execute($invoice->id, $preview['fingerprint']));
@@ -84,6 +88,7 @@ class BeverageInvoiceConcurrencyTest extends TestCase
             $invoice->items()->delete();
             $invoice->delete();
             DB::table('beverage_stock_movements')->where('beverage_id', $product->id)->delete();
+            DB::table('beverage_location_movements')->where('beverage_id', $product->id)->delete();
             $product->forceDelete();
             $user->delete();
         }

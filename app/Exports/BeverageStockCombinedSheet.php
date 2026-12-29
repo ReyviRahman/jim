@@ -31,6 +31,7 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
         'deposit_hutang_cash',
         'deposit_hutang_qris',
         'hutang',
+        'deposit',
     ];
 
     private array $keteranganBayarLabels = [
@@ -38,9 +39,10 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
         'tf_bca_qris' => 'TF BCA/QRIS',
         'operasional' => 'Operasional',
         'pengeluaran_umum' => 'Pengeluaran Umum',
-        'deposit_hutang_cash' => 'Deposit/Cash',
-        'deposit_hutang_qris' => 'Deposit/QRIS',
+        'deposit_hutang_cash' => 'Pelunasan Hutang Cash',
+        'deposit_hutang_qris' => 'Pelunasan Hutang QRIS',
         'hutang' => 'Hutang',
+        'deposit' => 'Deposit',
     ];
 
     public function __construct(string $startDate, string $endDate, ?string $search, bool $isAdmin = false)
@@ -108,13 +110,15 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
                         $cashPerStaff[$staffName] = 0;
                     }
 
+                    if ($kb !== 'deposit' && $sale->deposit_amount > 0) {
+                        $groupedData[$staffName]['deposit'] += $sale->deposit_amount;
+                        $totalsPerKb['deposit'] += $sale->deposit_amount;
+                    }
                     if (isset($groupedData[$staffName][$kb])) {
                         $groupedData[$staffName][$kb] += $sale->total_harga;
                     }
 
-                    if ($kb === 'cash') {
-                        $cashPerStaff[$staffName] += $sale->total_harga;
-                    }
+                    $cashPerStaff[$staffName] += $sale->cashMovement();
 
                     if (! in_array($staffName, $allStaff)) {
                         $allStaff[] = $staffName;
@@ -263,7 +267,7 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
                 $cashStaffValueCol = 'E';
 
                 // Header
-                $sheet->setCellValue($cashStaffLabelCol.$grandTotalHeaderRow, 'TOTAL CASH');
+                $sheet->setCellValue($cashStaffLabelCol.$grandTotalHeaderRow, 'REAL CASH');
                 $sheet->mergeCells($cashStaffLabelCol.$grandTotalHeaderRow.':'.$cashStaffValueCol.$grandTotalHeaderRow);
                 $sheet->setCellValue($cashStaffLabelCol.$grandTotalSubHeaderRow, 'Staff');
                 $sheet->setCellValue($cashStaffValueCol.$grandTotalSubHeaderRow, 'Total');
@@ -278,7 +282,7 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
 
                 // Grand Total Cash row
                 $sheet->setCellValue($cashStaffLabelCol.$cashStaffCurrentRow, 'GRAND TOTAL (UANG REAL)');
-                $sheet->setCellValue($cashStaffValueCol.$cashStaffCurrentRow, $totalsPerKb['cash']);
+                $sheet->setCellValue($cashStaffValueCol.$cashStaffCurrentRow, array_sum($cashPerStaff));
                 $lastCashStaffRow = $cashStaffCurrentRow;
 
                 // Style cash staff header
@@ -333,7 +337,7 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
                     ->orderBy('nama_produk')
                     ->get();
 
-                $headers = ['Nama Produk', 'Harga Jual', 'Stok Awal', 'Ditambahkan', 'Jumlah Stok', 'Terjual', 'Total Penjualan', 'Stok Akhir'];
+                $headers = ['Nama Produk', 'Harga Jual', 'Stok Awal', 'Ditambahkan', 'Jumlah Stok', 'Terjual', 'Total Penjualan', 'Stok Akhir', 'Adjustment', 'Gudang (fisik)', 'Kulkas (fisik)', 'Operasional'];
                 if ($this->isAdmin) {
                     array_splice($headers, 1, 0, 'Harga Modal');
                 }
@@ -386,8 +390,8 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
                         $stokAkhir = $stock['close'];
                         $ditambahkan = $stock['added'];
                         $terjual = $stock['sold'];
-                        $jumlahStok = $stokAwal === null ? null : $stokAwal + $ditambahkan;
-                        $totalPenjualan = $terjual * $beverage->harga_jual;
+                        $jumlahStok = $stokAwal === null ? null : $stokAwal + $ditambahkan + $stock['adjustment'];
+                        $totalPenjualan = $stock['revenue'];
 
                         $sheet->setCellValue('A'.$rowCursor, $beverage->nama_produk.($beverage->trashed() ? ' (Dihapus)' : ''));
                         $col = 2;
@@ -408,6 +412,9 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
                         $sheet->setCellValue(Coordinate::stringFromColumnIndex($col).$rowCursor, $totalPenjualan);
                         $col++;
                         $sheet->setCellValue(Coordinate::stringFromColumnIndex($col).$rowCursor, $stokAkhir);
+                        foreach (['adjustment', 'warehouse', 'fridge', 'operational'] as $field) {
+                            $sheet->setCellValue(Coordinate::stringFromColumnIndex(++$col).$rowCursor, $stock[$field] ?? '—');
+                        }
 
                         $rowCursor++;
                     }
@@ -454,6 +461,7 @@ class BeverageStockCombinedSheet implements WithEvents, WithTitle
                 $sheet->getColumnDimension('G')->setWidth(10);
                 $sheet->getColumnDimension('H')->setWidth(18);
                 $sheet->getColumnDimension('I')->setWidth(12);
+                $sheet->getColumnDimension($this->isAdmin ? 'M' : 'L')->setWidth(16);
                 if (! $this->isAdmin) {
                     $sheet->getColumnDimension('J')->setWidth(12);
                 }

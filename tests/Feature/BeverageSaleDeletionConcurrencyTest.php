@@ -45,6 +45,7 @@ class BeverageSaleDeletionConcurrencyTest extends TestCase
                     DB::rollBack();
                 }
                 $process->stop();
+                DB::table('beverage_location_movements')->where('beverage_id', $product->id)->delete();
                 $product->forceDelete();
                 $user->delete();
             }
@@ -54,7 +55,7 @@ class BeverageSaleDeletionConcurrencyTest extends TestCase
     public function test_deposit_spend_waits_and_rechecks_after_its_source_sale_is_deleted(): void
     {
         [$sale, $product, $user] = $this->fixture();
-        $purchase = Beverage::factory()->create(['stok_sekarang' => 10]);
+        $purchase = Beverage::factory()->create(['stok_sekarang' => 10, 'stok_kulkas' => 10]);
         $deposit = DepositBeverage::create(['beverage_sale_id' => $sale->id, 'nama_pelanggan' => 'Pelanggan', 'nominal' => 5000, 'sisa_nominal' => 5000, 'is_used' => false]);
         $preview = app(DeleteBeverageSale::class)->preview($sale->id);
         $process = $this->process('spend', $sale, $user, ['SALE_TEST_DEPOSIT' => (string) $deposit->id, 'SALE_TEST_PRODUCT' => (string) $purchase->id]);
@@ -77,6 +78,7 @@ class BeverageSaleDeletionConcurrencyTest extends TestCase
                 DB::rollBack();
             }
             $process->stop();
+            DB::table('beverage_location_movements')->where('beverage_id', $product->id)->delete();
             $product->forceDelete();
             $purchase->forceDelete();
             $user->delete();
@@ -99,7 +101,11 @@ class BeverageSaleDeletionConcurrencyTest extends TestCase
     private function startBlocked(Process $process): void
     {
         $process->start();
-        $process->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'ready'));
+        while ($process->isRunning() && ! str_contains($process->getOutput(), 'ready')) {
+            $process->checkTimeout();
+            usleep(10000);
+        }
+        $this->assertStringContainsString('ready', $process->getOutput(), $process->getErrorOutput());
         usleep(200000);
         $this->assertTrue($process->isRunning(), $process->getErrorOutput());
     }

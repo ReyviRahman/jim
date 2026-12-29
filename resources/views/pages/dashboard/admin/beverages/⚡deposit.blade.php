@@ -105,7 +105,7 @@ new #[Layout('layouts::admin')] class extends Component
                             </td>
                             <td class="px-4 py-3">
                                 @if ($deposit->beverageSale)
-                                    <span class="text-xs text-body">{{ $deposit->beverageSale->nama_staff }} � {{ $deposit->beverageSale->waktu_transaksi->format('d M Y H:i') }}</span>
+                                    <span class="text-xs text-body">{{ $deposit->beverageSale->nama_staff }} · {{ $deposit->beverageSale->waktu_transaksi->format('d M Y H:i') }}</span>
                                 @else
                                     <span class="text-xs text-gray-500">-</span>
                                 @endif

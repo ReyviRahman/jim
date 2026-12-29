@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Request;
 
 new #[Layout('layouts::admin')] class extends Component
 {
+    use \App\Livewire\Concerns\ManagesBeverageLocations;
     use \Livewire\WithPagination;
     #[\Livewire\Attributes\Locked]
     public string $checkoutId;
@@ -83,26 +84,15 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function searchProducts()
     {
-        if (strlen($this->searchProduct) < 1) {
-            $this->products = [];
-            $this->showNotFound = false;
-            return;
-        }
-
-        $this->products = Beverage::where('stok_sekarang', '>', 0)
-            ->where('nama_produk', 'like', '%' . $this->searchProduct . '%')
-            ->orderBy('nama_produk')
-            ->limit(10)
-            ->get()
-            ->toArray();
-
-        $this->showNotFound = count($this->products) === 0;
+        $term = trim($this->searchProduct);
+        $this->products = Beverage::searchForPos($term)->toArray();
+        $this->showNotFound = $term !== '' && empty($this->products);
     }
 
     public function selectProduct($id)
     {
         $beverage = Beverage::find($id);
-        if (!$beverage || $beverage->stok_sekarang <= 0) {
+        if (!$beverage || $beverage->stok_kulkas <= 0) {
             return;
         }
 
@@ -116,7 +106,7 @@ new #[Layout('layouts::admin')] class extends Component
             'nama_produk' => $beverage->nama_produk,
             'harga_satuan' => $beverage->harga_jual,
             'jumlah_beli' => 1,
-            'stok_tersedia' => $beverage->stok_sekarang,
+            'stok_tersedia' => $beverage->stok_kulkas,
         ];
         $this->searchProduct = '';
         $this->products = [];
@@ -239,22 +229,19 @@ new #[Layout('layouts::admin')] class extends Component
     expense_amount: '',
     shift: @js(auth()->user()->assignedShift?->name ?? 'pagi'),
     nama_staff: '{{ auth()->user()->name ?? '' }}',
-    tanggal: (() => {
-                        const d = new Date();
-                        const year = d.getFullYear();
-                        const month = String(d.getMonth() + 1).padStart(2, '0');
-                        const day = String(d.getDate()).padStart(2, '0');
-                        return `${year}-${month}-${day}`;
-                    })(),
+    tanggal: @js(now('Asia/Jakarta')->toDateString()),
 
     async searchProducts() {
-        if (this.searchProduct.length < 1) {
+        const term = this.searchProduct.trim();
+        if (!term) {
             this.products = [];
             this.showNotFound = false;
             return;
         }
-        const response = await fetch(`/api/beverages/search?q=${encodeURIComponent(this.searchProduct)}`);
-        this.products = await response.json();
+        const response = await fetch(`/api/beverages/search?q=${encodeURIComponent(term)}`);
+        const results = await response.json();
+        if (this.searchProduct.trim() !== term) return;
+        this.products = results;
         this.showNotFound = this.products.length === 0;
     },
 
@@ -321,6 +308,10 @@ new #[Layout('layouts::admin')] class extends Component
     selectProduct(id) {
         const product = this.products.find(p => p.id === id);
         if (!product || product.stok_sekarang <= 0) return;
+        if (!product.stok_kulkas) {
+            this.$wire.openLocation(id, 'transfer', 1);
+            return;
+        }
         if (this.selectedProducts.find(p => p.beverage_id === id)) return;
 
         this.selectedProducts.push({
@@ -328,7 +319,7 @@ new #[Layout('layouts::admin')] class extends Component
             nama_produk: product.nama_produk,
             harga_satuan: product.harga_jual,
             jumlah_beli: 1,
-            stok_tersedia: product.stok_sekarang
+            stok_tersedia: product.stok_kulkas
         });
         this.searchProduct = '';
         this.products = [];
@@ -345,7 +336,11 @@ new #[Layout('layouts::admin')] class extends Component
         const currentQty = this.selectedProducts[index].jumlah_beli;
         const maxStok = this.selectedProducts[index].stok_tersedia;
         const newQty = currentQty + change;
-        if (newQty < 1 || newQty > maxStok) return;
+        if (newQty < 1) return;
+        if (newQty > maxStok) {
+            this.$wire.openLocation(this.selectedProducts[index].beverage_id, 'transfer', newQty);
+            return;
+        }
         this.selectedProducts[index].jumlah_beli = newQty;
         this.updateTotals();
     },
@@ -497,6 +492,12 @@ new #[Layout('layouts::admin')] class extends Component
 
     submitForm() {
         if (this.submitting) return;
+        const shortage = this.selectedProducts.find(p => p.jumlah_beli > p.stok_tersedia);
+        if (shortage) {
+            this.closeModal();
+            this.$wire.openLocation(shortage.beverage_id, 'transfer', shortage.jumlah_beli);
+            return;
+        }
         if (this.isOperational && !this.operationalReason.trim()) {
             this.closeModal();
             this.$nextTick(() => this.$refs.operationalReason.focus());
@@ -505,7 +506,11 @@ new #[Layout('layouts::admin')] class extends Component
         this.submitting = true;
         document.getElementById('pos-form').submit();
     }
-}">
+}" @stock-updated.window="
+        const product = products.find(p => p.id === $event.detail.id);
+        if (product) { product.stok_kulkas = $event.detail.fridge; product.stok_sekarang = $event.detail.total }
+        const item = selectedProducts.find(p => p.beverage_id === $event.detail.id);
+        if (item) item.stok_tersedia = $event.detail.fridge">
     @error('shift')<p role="alert" class="mb-4 text-sm text-red-700">{{ $message }}</p>@enderror
     @if ($errors->any())
         <div role="alert" class="mb-4 rounded-md bg-red-50 p-4 text-sm text-red-700">
@@ -561,15 +566,16 @@ new #[Layout('layouts::admin')] class extends Component
                         <template x-if="products.length > 0">
                             <div class="absolute z-10 w-full mt-1 bg-white border border-default-medium rounded-md shadow-lg max-h-60 overflow-y-auto">
                                 <template x-for="product in products" :key="product.id">
-                                    <button type="button" @click="selectProduct(product.id)"
-                                        class="w-full px-4 py-3 text-left hover:bg-neutral-secondary-medium transition-colors border-b border-default last:border-b-0">
+                                    <button type="button" :disabled="product.stok_sekarang <= 0" @click="selectProduct(product.id)"
+                                        class="w-full px-4 py-3 text-left disabled:cursor-not-allowed enabled:hover:bg-neutral-secondary-medium transition-colors border-b border-default last:border-b-0">
                                         <div class="flex justify-between items-center">
                                             <div>
                                                 <div class="font-semibold text-heading" x-text="product.nama_produk"></div>
                                                 <div class="text-xs text-gray-500" x-text="'Rp ' + formatNumber(product.harga_jual)"></div>
                                             </div>
                                             <div class="text-right">
-                                                <span class="text-xs text-emerald-600 font-semibold" x-text="'Stok: ' + product.stok_sekarang"></span>
+                                                <span x-show="product.stok_sekarang <= 0" class="rounded-md bg-amber-300 px-2 py-1 text-xs font-semibold text-slate-950">Stok habis</span>
+                                                <span x-show="product.stok_sekarang > 0" class="text-xs text-emerald-600 font-semibold" x-text="'Kulkas ' + product.stok_kulkas + ' · Gudang ' + (product.stok_sekarang - product.stok_kulkas) + (!product.stok_kulkas ? ' · Ambil Stok' : '')"></span>
                                             </div>
                                         </div>
                                     </button>
@@ -578,7 +584,7 @@ new #[Layout('layouts::admin')] class extends Component
                         </template>
                         <template x-if="showNotFound && searchProduct.length >= 1">
                             <div class="absolute z-10 w-full mt-1 bg-white border border-default-medium rounded-md shadow-lg p-3 text-sm text-gray-500">
-                                Produk <span x-text='\"\'' + searchProduct + '\"'</span> tidak ditemukan.
+                                Produk “<span x-text="searchProduct"></span>” tidak ditemukan.
                             </div>
                         </template>
                     </div>
@@ -599,7 +605,8 @@ new #[Layout('layouts::admin')] class extends Component
                             <tbody>
                                 <template x-for="(item, index) in selectedProducts" :key="item.beverage_id">
                                     <tr class="border-b border-default">
-                                        <td class="px-2 py-2 font-semibold text-heading" x-text="item.nama_produk"></td>
+                                        <td class="px-2 py-2 font-semibold text-heading" ><span x-text="item.nama_produk"></span>
+                                            <button type="button" class="block text-xs text-emerald-700 hover:underline" @click="$wire.openLocation(item.beverage_id)" x-text="'Kulkas ' + item.stok_tersedia + ' · Ambil Stok'"></button></td>
                                         <td class="px-2 py-2 text-right">
                                             <span class="whitespace-nowrap tabular-nums" x-text="'Rp ' + formatNumber(item.harga_satuan)"></span>
                                         </td>
@@ -701,7 +708,7 @@ new #[Layout('layouts::admin')] class extends Component
                             <div class="absolute z-10 w-full mt-1 bg-white border border-default-medium rounded-md shadow-lg max-h-60 overflow-y-auto">
                                 <template x-for="deposit in deposits" :key="deposit.id">
                                     <button type="button" @click="selectDeposit(deposit)"
-                                        class="w-full px-4 py-3 text-left hover:bg-neutral-secondary-medium transition-colors border-b border-default last:border-b-0">
+                                        class="w-full px-4 py-3 text-left disabled:cursor-not-allowed enabled:hover:bg-neutral-secondary-medium transition-colors border-b border-default last:border-b-0">
                                         <div class="flex justify-between items-center">
                                             <span class="font-semibold text-heading" x-text="deposit.nama_pelanggan"></span>
                                             <span class="text-sm text-emerald-600 font-semibold" x-text="'Rp ' + formatNumber(deposit.sisa_nominal)"></span>
@@ -1041,7 +1048,8 @@ new #[Layout('layouts::admin')] class extends Component
                                         <tbody>
                                             <template x-for="item in selectedProducts" :key="item.beverage_id">
                                                 <tr class="border-b border-default">
-                                                    <td class="px-2 py-1.5 text-heading" x-text="item.nama_produk"></td>
+                                                    <td class="px-2 py-1.5 text-heading" ><span x-text="item.nama_produk"></span>
+                                            <button type="button" class="block text-xs text-emerald-700 hover:underline" @click="$wire.openLocation(item.beverage_id)" x-text="'Kulkas ' + item.stok_tersedia + ' · Ambil Stok'"></button></td>
                                                     <td class="px-2 py-1.5 text-center text-heading" x-text="item.jumlah_beli"></td>
                                                     <td class="px-2 py-1.5 text-right text-heading" x-text="'Rp ' + formatNumber(item.harga_satuan * item.jumlah_beli)"></td>
                                                 </tr>
@@ -1138,4 +1146,5 @@ new #[Layout('layouts::admin')] class extends Component
             </div>
         </div>
     </div>
+    @include('pages.dashboard.admin.beverages.location-dialog')
 </div>

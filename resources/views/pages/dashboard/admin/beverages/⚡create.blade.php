@@ -18,6 +18,9 @@ new #[Layout('layouts::admin')] class extends Component
     #[Validate('required|integer|min:0')]
     public $harga_jual = '';
 
+    #[Validate('nullable|integer|min:1|max:2147483647')]
+    public $isi_per_dus = null;
+
     #[Validate('required|integer|min:0')]
     public $stok_awal = '';
 
@@ -30,9 +33,11 @@ new #[Layout('layouts::admin')] class extends Component
                 'nama_produk' => $this->nama_produk,
                 'harga_modal' => $this->harga_modal,
                 'harga_jual' => $this->harga_jual,
+                'isi_per_dus' => filled($this->isi_per_dus) ? (int) $this->isi_per_dus : null,
                 'stok_sekarang' => $this->stok_awal ?: 0,
             ]);
             $beverage->forceFill(['ledger_start' => now('Asia/Jakarta')->toDateString(), 'opening_balance' => $beverage->stok_sekarang])->save();
+            (new \App\Actions\BeverageLocations)->record($beverage,$beverage->ledger_start,0,'opening','opening');
         });
 
         session()->flash('success', 'Minuman berhasil ditambahkan.');
@@ -82,6 +87,14 @@ new #[Layout('layouts::admin')] class extends Component
                 class="block w-full px-3 py-2.5 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs placeholder:text-body"
                 placeholder="Contoh: 24">
             @error('stok_awal') <span class="text-red-500 text-sm">{{ $message }}</span> @enderror
+        </div>
+
+        <div class="mb-6">
+            <label for="isi_per_dus" class="mb-2 block text-sm font-medium text-heading">Isi per Dus (pcs)</label>
+            <input id="isi_per_dus" type="number" min="1" step="1" wire:model="isi_per_dus" placeholder="Contoh: 24"
+                class="block w-full rounded-base border border-default-medium bg-neutral-secondary-medium px-3 py-2.5 text-sm text-heading" aria-describedby="dus-help">
+            <p id="dus-help" class="mt-2 text-xs text-body">Untuk konversi stok gudang di kartu harian. Kosongkan jika tidak dijual per dus.</p>
+            @error('isi_per_dus') <span class="text-sm text-red-600">{{ $message }}</span> @enderror
         </div>
 
         <div class="flex justify-end gap-3">

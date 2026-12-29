@@ -32,6 +32,30 @@ class BeverageInvoiceStockTest extends TestCase
         Storage::fake('local');
     }
 
+    public function test_invalid_invoice_highlights_only_the_affected_fields_and_rows(): void
+    {
+        Livewire::test('pages::dashboard.admin.beverages.invoice-create')
+            ->set('items.0.qty', 2)
+            ->call('addItem')
+            ->set('items.1.qty', 0)
+            ->set('tanggal_menerima', '2026-09-22')
+            ->call('store')
+            ->assertHasErrors(['no_faktur', 'tanggal_menerima', 'items.1.qty', 'items.0.beverage_id', 'items.0.total_pcs', 'items.0.harga_perdus'])
+            ->assertSee('Masukkan nomor faktur.')
+            ->assertSee('Tanggal penerimaan tidak boleh lebih awal dari tanggal order.')
+            ->assertSee('Minimal 1 dus.')
+            ->assertSee('Pilih produk.')
+            ->assertSee('Isi total pcs.')
+            ->assertSee('Isi harga per dus.')
+            ->assertSeeHtml('aria-invalid="true" aria-describedby="error-qty-1"')
+            ->assertDontSeeHtml('aria-describedby="error-qty-0"')
+            ->set('items.1.qty', 3)
+            ->assertDontSeeHtml('aria-describedby="error-qty-1"')
+            ->assertSeeHtml('aria-describedby="error-no_faktur"');
+
+        $this->assertDatabaseCount('beverage_invoices', 0);
+    }
+
     public function test_create_posts_duplicate_product_items_once_and_corrects_only_later_snapshots(): void
     {
         $product = $this->product();
@@ -516,6 +540,59 @@ class BeverageInvoiceStockTest extends TestCase
         $this->assertSame(112, $product->refresh()->stok_sekarang);
         $this->assertSame(112, $this->balance($product, '2026-09-21', 'init'));
         Storage::disk('local')->assertExists($invoice->image_path);
+    }
+
+    public function test_invoice_calculates_pieces_per_row_and_posts_the_manual_amount(): void
+    {
+        $product = $this->product();
+        $product->update(['isi_per_dus' => 24]);
+        $other = $this->product();
+        $other->update(['isi_per_dus' => 12]);
+        Livewire::test('pages::dashboard.admin.beverages.invoice-create')
+            ->set('no_faktur', 'DUS-01')
+            ->set('items.0.beverage_id', $product->id)
+            ->set('items.0.qty', '3')->assertSet('items.0.total_pcs', 72)
+            ->set('items.0.total_pcs', 75)->set('items.0.harga_perdus', 10000)
+            ->set('items.0.qty', 4)->assertSet('items.0.total_pcs', 75)->assertSee('Hitung ulang')
+            ->call('calculatePieces', 0)->assertSet('items.0.total_pcs', 96)
+            ->set('items.0.total_pcs', 98)
+            ->call('addItem')->set('items.1.qty', 2)->set('items.1.beverage_id', $other->id)
+            ->assertSet('items.1.total_pcs', 24)->set('items.1.harga_perdus', 5000)
+            ->call('store')->assertHasNoErrors();
+        $this->assertSame(198, $product->refresh()->stok_gudang);
+        $this->assertSame(124, $other->refresh()->stok_gudang);
+        $this->assertSame(0, $product->stok_kulkas);
+        $this->assertDatabaseHas('beverage_invoice_items', ['beverage_id' => $product->id, 'total_pcs' => 98, 'total' => 40000]);
+    }
+
+    public function test_product_change_discards_stale_quantity_and_missing_carton_size_allows_manual_entry(): void
+    {
+        $product = $this->product();
+        $product->update(['isi_per_dus' => 24]);
+        $other = $this->product();
+        Livewire::test('pages::dashboard.admin.beverages.invoice-create')
+            ->set('items.0.beverage_id', $product->id)->set('items.0.qty', 2)->assertSet('items.0.total_pcs', 48)
+            ->set('items.0.qty', '')->assertSet('items.0.total_pcs', '')
+            ->set('items.0.qty', 3)->assertSet('items.0.total_pcs', 72)
+            ->set('items.0.total_pcs', 77)->set('items.0.beverage_id', $other->id)
+            ->assertSet('items.0.total_pcs', '')->assertSee('Masukkan pcs manual')
+            ->set('items.0.total_pcs', 16)->set('items.0.qty', 4)->assertSet('items.0.total_pcs', 16)
+            ->set('items.0.beverage_id', $product->id)->assertSet('items.0.total_pcs', 96);
+    }
+
+    public function test_edit_preserves_saved_pieces_until_quantity_changes_and_requires_confirmation(): void
+    {
+        $product = $this->product();
+        $invoice = app(SaveBeverageInvoice::class)->execute($this->data($product));
+        $product->update(['isi_per_dus' => 24]);
+        Livewire::test('pages::dashboard.admin.beverages.invoice-edit', ['invoice' => $invoice->id])
+            ->assertSet('items.0.total_pcs', 12)->set('items.0.harga_perdus', 3000)
+            ->assertSet('items.0.total_pcs', 12)->set('items.0.qty', 3)
+            ->assertSet('items.0.total_pcs', 72)->set('items.0.total_pcs', 73)
+            ->call('update')->assertHasNoErrors()->assertSee('Konfirmasi Koreksi Stok')
+            ->call('confirmCorrection')->assertHasNoErrors();
+        $this->assertSame(73, $invoice->items()->sole()->total_pcs);
+        $this->assertSame(173, $product->refresh()->stok_gudang);
     }
 
     private function product(): Beverage

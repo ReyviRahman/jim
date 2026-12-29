@@ -134,7 +134,7 @@ class BeverageOperationalApprovalTest extends TestCase
         $product = $this->product();
         $action = app(BeverageOperationalApproval::class);
         $request = $action->submit(User::factory()->create(['role' => 'kasir_minum']), $this->input($product));
-        $product->update(['stok_sekarang' => 1]);
+        $product->forceFill(['stok_sekarang' => 1, 'stok_kulkas' => 1])->save();
         try {
             $action->approve(User::factory()->create(['role' => 'admin']), $request->id);
             $this->fail('Insufficient stock must prevent approval.');
@@ -267,7 +267,7 @@ class BeverageOperationalApprovalTest extends TestCase
 
     public function test_deposit_allocation_preserves_totals_for_low_price_items(): void
     {
-        $products = Beverage::factory()->count(6)->create(['harga_jual' => 1, 'stok_sekarang' => 10]);
+        $products = Beverage::factory()->count(6)->create(['harga_jual' => 1, 'stok_sekarang' => 10, 'stok_kulkas' => 10]);
         $deposit = DepositBeverage::create(['nama_pelanggan' => 'Pelanggan', 'nominal' => 5, 'sisa_nominal' => 5, 'is_used' => false]);
         app(BeverageOperationalApproval::class)->submit(User::factory()->create(['role' => 'admin']), [
             'selected_products' => $products->map(fn (Beverage $product): array => ['beverage_id' => $product->id, 'jumlah_beli' => 1])->all(),
@@ -333,7 +333,7 @@ class BeverageOperationalApprovalTest extends TestCase
 
     private function product(): Beverage
     {
-        return Beverage::factory()->create(['stok_sekarang' => 10, 'harga_jual' => 5000]);
+        return Beverage::factory()->create(['stok_sekarang' => 10, 'stok_kulkas' => 10, 'harga_jual' => 5000]);
     }
 
     private function input(Beverage $product): array

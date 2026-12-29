@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\BeverageLocations;
 use App\Actions\BeverageOperationalApproval;
 use App\Actions\BeverageStockLedger;
 use App\Actions\CancelBeverageInvoice;
@@ -28,7 +29,7 @@ class BeverageStockLedgerTest extends TestCase
     {
         $this->travelTo(CarbonImmutable::parse('2030-03-04 00:00:01', 'Asia/Jakarta'));
         $this->actingAs(User::factory()->create(['role' => 'admin']));
-        $product = Beverage::factory()->create(['stok_sekarang' => 20]);
+        $product = Beverage::factory()->create(['stok_sekarang' => 20, 'stok_kulkas' => 5]);
         $this->artisan('beverages:open-ledger --confirm-balances')->assertSuccessful();
         $this->travelTo(CarbonImmutable::parse('2030-03-06 12:00', 'Asia/Jakarta'));
         $invoice = app(SaveBeverageInvoice::class)->execute([
@@ -80,7 +81,7 @@ class BeverageStockLedgerTest extends TestCase
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']));
         $this->travelTo(CarbonImmutable::parse('2030-03-04 23:59:58', 'Asia/Jakarta'));
-        $product = Beverage::factory()->create(['stok_sekarang' => 20]);
+        $product = Beverage::factory()->create(['stok_sekarang' => 20, 'stok_kulkas' => 5]);
         $this->artisan('beverages:open-ledger --next-day')->assertSuccessful();
         $sale = ['nama_staff' => 'Admin', 'keterangan_bayar' => 'cash', 'cash_received' => '10000',
             'selected_products' => json_encode([['beverage_id' => $product->id, 'nama_produk' => $product->nama_produk, 'jumlah_beli' => 2, 'harga_satuan' => 5000]])];
@@ -107,6 +108,7 @@ class BeverageStockLedgerTest extends TestCase
         $restock = BeverageRestock::sole();
         $form->call('edit', $restock->id)->set('edit_tanggal', '2030-03-05')->set('edit_jumlah_tambah', 5)
             ->call('update')->assertHasNoErrors();
+        app(BeverageLocations::class)->submit($admin, $product->id, 'transfer', 'gudang', 7, '', (string) Str::uuid(), 9, 0);
         $action = app(BeverageOperationalApproval::class);
         $request = $action->submit($admin, ['selected_products' => [['beverage_id' => $product->id, 'jumlah_beli' => 7]],
             'reason' => 'Rapat', 'keterangan_bayar' => 'operasional']);
@@ -117,7 +119,9 @@ class BeverageStockLedgerTest extends TestCase
         $rows = iterator_to_array((new BeverageStockLedger)->report(collect([$product]), '2030-03-04', '2030-03-06'));
         $this->assertSame(4, $rows['2030-03-04'][$product->id]['close']);
         $this->assertSame(9, $rows['2030-03-05'][$product->id]['close']);
-        $this->assertSame(2, $rows['2030-03-06'][$product->id]['close']);
+        $last = $rows['2030-03-06'][$product->id];
+        $this->assertSame(2, $last['close']);
+        $this->assertSame([0, 7, 0], [$last['sold'], $last['operational'], $last['revenue']]);
     }
 
     public function test_range_reads_multi_year_history_in_a_fixed_number_of_queries(): void

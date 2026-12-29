@@ -3,6 +3,7 @@
 namespace App\Livewire\Pages\Dashboard\Admin\Beverages;
 
 use App\Models\BeverageInvoice;
+use App\Livewire\Concerns\CalculatesInvoicePieces;
 use App\Actions\SaveBeverageInvoice;
 use App\Models\Beverage;
 use Livewire\WithFileUploads;
@@ -12,9 +13,10 @@ use Livewire\Attributes\Layout;
 
 new #[Layout('layouts::admin')] class extends Component
 {
+    use CalculatesInvoicePieces;
     use WithFileUploads;
 
-    #[\Livewire\Attributes\Validate('nullable|image|mimes:jpg,jpeg,png,webp|extensions:jpg,jpeg,png,webp|max:10240')]
+    #[\Livewire\Attributes\Validate('nullable|image|mimes:jpg,jpeg,png,webp|extensions:jpg,jpeg,png,webp|max:10240', message: SaveBeverageInvoice::PHOTO_MESSAGES)]
     public $image;
 
     public $no_faktur = '';
@@ -50,8 +52,16 @@ new #[Layout('layouts::admin')] class extends Component
     public function removeItem($index)
     {
         if (count($this->items) > 1) {
+            $this->resetValidation(['items', 'items.*']);
             unset($this->items[$index]);
             $this->items = array_values($this->items);
+        }
+    }
+
+    public function updated(string $property): void
+    {
+        if ($property !== 'image') {
+            $this->resetValidation($property);
         }
     }
 
@@ -102,58 +112,73 @@ new #[Layout('layouts::admin')] class extends Component
 
     @if ($errors->any())
         <div role="alert" class="p-4 mb-4 text-sm text-red-800 rounded-lg bg-red-50">
-            @foreach ($errors->all() as $error) <p>{{ $error }}</p> @endforeach
+            @if ($errors->hasAny(['stock', 'items']))
+                @foreach ($errors->get('stock') as $error) <p>{{ $error }}</p> @endforeach
+                @error('items') <p>{{ $message }}</p> @enderror
+            @else
+                Periksa isian yang ditandai merah sebelum menyimpan invoice.
+            @endif
         </div>
     @endif
     <x-beverage-invoice-photo :invoice="$invoice" :image="$image" />
-    <form wire:submit.prevent="store" class="bg-neutral-primary-soft shadow-xs rounded-md border border-default p-6">
+    <form novalidate wire:submit.prevent="store" class="bg-neutral-primary-soft shadow-xs rounded-md border border-default p-6">
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
             <div>
                 <label for="no_faktur" class="block mb-2.5 text-sm font-medium text-heading">No Faktur *</label>
                 <input type="text" id="no_faktur" wire:model="no_faktur"
+                    @error('no_faktur') aria-invalid="true" aria-describedby="error-no_faktur" @enderror
                     class="block w-full px-3 py-2.5 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs placeholder:text-body"
                     placeholder="Contoh: INV-20250101-001">
-                @error('no_faktur') <span class="text-red-500 text-sm">{{ $message }}</span> @enderror
+                @error('no_faktur') <p id="error-no_faktur" class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
 
             <div>
                 <label for="tanggal_order" class="block mb-2.5 text-sm font-medium text-heading">Tanggal Order *</label>
                 <input type="date" id="tanggal_order" wire:model="tanggal_order"
+                    @error('tanggal_order') aria-invalid="true" aria-describedby="error-tanggal_order" @enderror
                     class="block w-full px-3 py-2.5 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs">
-                @error('tanggal_order') <span class="text-red-500 text-sm">{{ $message }}</span> @enderror
+                @error('tanggal_order') <p id="error-tanggal_order" class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
 
             <div>
-                <label for="tanggal_menerima" class="block mb-2.5 text-sm font-medium text-heading">Tanggal Menerima</label>
+                <label for="tanggal_menerima" class="block mb-2.5 text-sm font-medium text-heading">Tanggal Penerimaan *</label>
                 <input type="date" id="tanggal_menerima" wire:model="tanggal_menerima"
+                    @error('tanggal_menerima') aria-invalid="true" aria-describedby="error-tanggal_menerima" @enderror
                     class="block w-full px-3 py-2.5 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs">
+                @error('tanggal_menerima') <p id="error-tanggal_menerima" class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
 
             <div>
                 <label for="diterima_oleh" class="block mb-2.5 text-sm font-medium text-heading">Diterima Oleh</label>
                 <input type="text" id="diterima_oleh" wire:model="diterima_oleh"
+                    @error('diterima_oleh') aria-invalid="true" aria-describedby="error-diterima_oleh" @enderror
                     class="block w-full px-3 py-2.5 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs placeholder:text-body"
                     placeholder="Nama penerima">
+                @error('diterima_oleh') <p id="error-diterima_oleh" class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
 
             <div>
                 <label for="status" class="block mb-2.5 text-sm font-medium text-heading">Status</label>
                 <select id="status" wire:model="status"
+                    @error('status') aria-invalid="true" aria-describedby="error-status" @enderror
                     class="block w-full px-3 py-2.5 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs">
                     <option value="pending">Pending</option>
                     <option value="lunas">Lunas</option>
                 </select>
+                @error('status') <p id="error-status" class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
 
             <div>
                 <label for="metode_pembayaran" class="block mb-2.5 text-sm font-medium text-heading">Metode Pembayaran</label>
                 <select id="metode_pembayaran" wire:model="metode_pembayaran"
+                    @error('metode_pembayaran') aria-invalid="true" aria-describedby="error-metode_pembayaran" @enderror
                     class="block w-full px-3 py-2.5 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs">
                     <option value="cash">Cash</option>
                     <option value="tf_bca">Transfer BCA</option>
                     <option value="qris">QRIS</option>
                     <option value="hutang">Hutang</option>
                 </select>
+                @error('metode_pembayaran') <p id="error-metode_pembayaran" class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
             </div>
         </div>
 
@@ -184,21 +209,27 @@ new #[Layout('layouts::admin')] class extends Component
                         @foreach ($items as $index => $item)
                             <tr wire:key="invoice-item-{{ $item['id'] ?? $item['key'] ?? $index }}" class="border-b border-default hover:bg-neutral-secondary-medium">
                                 <td class="px-4 py-2">
-                                    <select wire:model="items.{{ $index }}.beverage_id" class="block w-full px-3 py-2 bg-neutral-secondary-medium border border-default-medium rounded-base">
+                                    <select wire:model.live="items.{{ $index }}.beverage_id"
+                                        @error('items.' . $index . '.beverage_id') aria-invalid="true" aria-describedby="error-beverage_id-{{ $index }}" @enderror
+                                        class="block w-full px-3 py-2 bg-neutral-secondary-medium border border-default-medium rounded-base">
                                         <option value="">Pilih produk</option>
                                         @foreach ($products as $product)
                                             <option value="{{ $product->id }}">{{ $product->nama_produk }}</option>
                                         @endforeach
                                     </select>
+                                    @error('items.' . $index . '.beverage_id') <p id="error-beverage_id-{{ $index }}" class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                                 </td>
                                 <td class="px-4 py-2">
                                     <input type="text" inputmode="numeric" pattern="[0-9]*"
+                                        @error('items.' . $index . '.qty') aria-invalid="true" aria-describedby="error-qty-{{ $index }}" @enderror
                                         wire:model.live="items.{{ $index }}.qty"
-                                        wire:keyup="recalculateTotal({{ $index }})"
                                         class="block w-full px-2 py-2 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs text-center"
                                         placeholder="0">
+                                    @error('items.' . $index . '.qty') <p id="error-qty-{{ $index }}" class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                                 </td>
-                                <td class="px-4 py-2 text-center"><input type="number" min="1" wire:model="items.{{ $index }}.total_pcs" class="block w-full px-2 py-2 border rounded-base text-center"></td>
+                                <td class="px-4 py-2 text-center">
+                                    @include('pages.dashboard.admin.beverages.invoice-pieces', ['required' => true])
+                                </td>
                                 <td class="px-4 py-2">
                                     <div x-data="{
                                         value: @entangle('items.' . $index . '.harga_perdus'),
@@ -212,12 +243,14 @@ new #[Layout('layouts::admin')] class extends Component
                                         }
                                     }">
                                         <input type="text"
-                                            x-model="formatted"
+                                            @error('items.' . $index . '.harga_perdus') aria-invalid="true" aria-describedby="error-harga_perdus-{{ $index }}" @enderror
+                                        x-model="formatted"
                                             x-on:input="$el.value = $el.value.replace(/[^0-9]/g, ''); value = parseInt($el.value) || 0"
                                             x-on:blur="value = parseInt($el.value.replace(/[^0-9]/g, '')) || 0; formatted = parseInt(value).toLocaleString('id-ID')"
                                             class="block w-full px-2 py-2 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs text-right"
                                             placeholder="Rp 0">
                                     </div>
+                                    @error('items.' . $index . '.harga_perdus') <p id="error-harga_perdus-{{ $index }}" class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                                 </td>
                                 <td class="px-4 py-2">
                                     <div x-data="{
@@ -232,12 +265,14 @@ new #[Layout('layouts::admin')] class extends Component
                                         }
                                     }">
                                         <input type="text"
-                                            x-model="formatted"
+                                            @error('items.' . $index . '.biaya_ppn') aria-invalid="true" aria-describedby="error-biaya_ppn-{{ $index }}" @enderror
+                                        x-model="formatted"
                                             x-on:input="$el.value = $el.value.replace(/[^0-9]/g, ''); value = parseInt($el.value) || 0"
                                             x-on:blur="value = parseInt($el.value.replace(/[^0-9]/g, '')) || 0; formatted = parseInt(value).toLocaleString('id-ID')"
                                             class="block w-full px-2 py-2 bg-neutral-secondary-medium border border-default-medium text-heading text-sm rounded-base focus:ring-brand focus:border-brand shadow-xs text-right"
                                             placeholder="Rp 0">
                                     </div>
+                                    @error('items.' . $index . '.biaya_ppn') <p id="error-biaya_ppn-{{ $index }}" class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
                                 </td>
                                 <td class="px-4 py-2 text-right font-semibold text-heading">
                                     Rp {{ number_format($item['total'], 0, ',', '.') }}

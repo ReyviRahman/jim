@@ -3,6 +3,7 @@
 namespace App\Livewire\Pages\Dashboard\Admin\Beverages;
 
 use App\Actions\BeverageStockLedger;
+use App\Actions\BeverageLocations;
 use App\Actions\CancelBeverageInvoice;
 use App\Models\Beverage;
 use Illuminate\Support\Str;
@@ -78,7 +79,7 @@ new #[Layout('layouts::admin')] class extends Component
                 return;
             }
 
-            if ($beverage->usesStockLedger() && \Illuminate\Support\Facades\DB::table('beverage_stock_movements')->where('beverage_id', $beverage->id)->where('reference', 'like', 'restock:'.$this->entryToken.':%')->exists()) {
+            if (\Illuminate\Support\Facades\DB::table('beverage_location_movements')->where('beverage_id', $beverage->id)->where('reference', 'like', 'restock:'.$this->entryToken.':%')->exists()) {
                 return;
             }
 
@@ -93,7 +94,7 @@ new #[Layout('layouts::admin')] class extends Component
             if ($beverage->usesStockLedger()) {
                 (new BeverageStockLedger)->post($beverage, $this->tanggal, (int) $this->jumlah_tambah, 'restock', 'restock:'.$this->entryToken.':'.$restock->id);
             } else {
-                $beverage->increment('stok_sekarang', $this->jumlah_tambah);
+                (new BeverageLocations)->record($beverage,$this->tanggal,(int)$this->jumlah_tambah,'restock','restock:'.$this->entryToken.':'.$restock->id);
             }
             $this->entryToken = (string) Str::uuid();
 
@@ -146,9 +147,7 @@ new #[Layout('layouts::admin')] class extends Component
                     $ledger->post($beverage, $date, -$restock->jumlah_tambah, 'restock', 'restock:'.$restock->id.':cancel');
                     $ledger->verify($beverage, $date);
                 } elseif ($beverage) {
-                    $beverage->update([
-                        'stok_sekarang' => $beverage->stok_sekarang - $restock->jumlah_tambah,
-                    ]);
+                    (new BeverageLocations)->record($beverage,$restock->tanggal->toDateString(),-$restock->jumlah_tambah,'restock','restock:'.$restock->id.':cancel');
                 }
                 $restock->forceDelete();
                 session()->flash('success', 'Data restock berhasil dihapus permanen.');
@@ -251,13 +250,15 @@ new #[Layout('layouts::admin')] class extends Component
             if ($beverage?->usesStockLedger() && ($selisih !== 0 || $oldDate !== $this->edit_tanggal)) {
                 $ledger = new BeverageStockLedger;
                 $ref = 'restock:'.$restock->id.':'.Str::uuid();
-                $ledger->post($beverage, $oldDate, -$oldQuantity, 'restock', $ref.':reverse');
-                $ledger->post($beverage, $this->edit_tanggal, (int) $this->edit_jumlah_tambah, 'restock', $ref);
+                if ($oldDate === $this->edit_tanggal) {
+                    $ledger->post($beverage, $oldDate, $selisih, 'restock', $ref);
+                } else {
+                    $ledger->post($beverage, $this->edit_tanggal, (int) $this->edit_jumlah_tambah, 'restock', $ref);
+                    $ledger->post($beverage, $oldDate, -$oldQuantity, 'restock', $ref.':reverse');
+                }
                 $ledger->verify($beverage, min($oldDate, $this->edit_tanggal));
             } elseif ($beverage && ! $beverage->usesStockLedger()) {
-                $beverage->update([
-                    'stok_sekarang' => $beverage->stok_sekarang + $selisih,
-                ]);
+                (new BeverageLocations)->record($beverage,$this->edit_tanggal,$selisih,'restock','restock:'.$restock->id.':'.Str::uuid());
             }
 
             session()->flash('success', 'Data restock berhasil diperbarui.');
@@ -328,12 +329,12 @@ new #[Layout('layouts::admin')] class extends Component
                 </div>
 
                 <div class="mb-4">
-                    <label class="block mb-2.5 text-sm font-medium text-heading">Pilih Produk</label>
+                    <label class="block mb-2.5 text-sm font-medium text-heading">Pilih Produk · Barang masuk ke gudang</label>
                     @if ($this->selectedBeverage)
                         <div class="flex items-center gap-3 p-3 bg-emerald-50 border border-emerald-200 rounded-md">
                             <div class="flex-1">
                                 <div class="font-semibold text-heading">{{ $this->selectedBeverage->nama_produk }}</div>
-                                <div class="text-sm text-gray-500">Stok saat ini: <span class="font-semibold text-emerald-600">{{ $this->selectedBeverage->stok_sekarang }}</span></div>
+                                <div class="text-sm text-gray-500">Gudang {{ $this->selectedBeverage->stok_gudang }} · Kulkas {{ $this->selectedBeverage->stok_kulkas }} · Total <span class="font-semibold text-emerald-600">{{ $this->selectedBeverage->stok_sekarang }}</span></div>
                             </div>
                             <button type="button" wire:click="clearProduct" class="text-red-500 hover:text-red-700">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
@@ -350,7 +351,7 @@ new #[Layout('layouts::admin')] class extends Component
                                         <button type="button" wire:click="selectProduct({{ $product->id }})"
                                             class="w-full px-4 py-2 text-left hover:bg-neutral-secondary-medium transition-colors border-b border-default last:border-b-0">
                                             <div class="font-semibold text-heading">{{ $product->nama_produk }}</div>
-                                            <div class="text-xs text-gray-500">Stok: {{ $product->stok_sekarang }}</div>
+                                            <div class="text-xs text-gray-500">Gudang {{ $product->stok_gudang }} · Kulkas {{ $product->stok_kulkas }}</div>
                                         </button>
                                     @endforeach
                                 </div>

@@ -16,13 +16,21 @@ use Throwable;
 
 final class SaveBeverageInvoice
 {
+    public const PHOTO_MESSAGES = [
+        'image.image' => 'Pilih foto invoice berformat JPG, PNG, atau WebP.',
+        'image.mimes' => 'Gunakan foto JPG, PNG, atau WebP.',
+        'image.extensions' => 'Gunakan ekstensi .jpg, .jpeg, .png, atau .webp.',
+        'image.max' => 'Ukuran foto invoice maksimal 10 MB.',
+        'image.uploaded' => 'Foto gagal diunggah. Coba lagi dengan foto maksimal 10 MB.',
+    ];
+
     public function __construct(private BeverageStockImpact $impact) {}
 
     /** @param array<string, mixed> $data */
     public function execute(array $data, ?UploadedFile $image = null, ?int $id = null, ?string $confirmation = null): BeverageInvoice
     {
         abort_unless(in_array(auth()->user()?->role, $id ? ['admin', 'kasir_gym', 'manager_offline'] : ['admin', 'kasir_gym', 'manager_offline', 'kasir_minum'], true), 403);
-        Validator::make(['image' => $image], ['image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'extensions:jpg,jpeg,png,webp', 'max:10240']])->validate();
+        Validator::make(['image' => $image], ['image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'extensions:jpg,jpeg,png,webp', 'max:10240']], self::PHOTO_MESSAGES)->validate();
         $newPath = null;
         $oldPath = null;
         try {
@@ -46,7 +54,8 @@ final class SaveBeverageInvoice
                     $products = $this->impact->lockProducts($quantities);
                     foreach ($quantities as $productId => $quantity) {
                         if (! $products->has($productId) || $products[$productId]->trashed()) {
-                            throw ValidationException::withMessages(['items' => 'Pilih produk aktif yang tersedia.']);
+                            $index = collect($validated['items'])->search(fn ($item) => (int) $item['beverage_id'] === (int) $productId);
+                            throw ValidationException::withMessages(['items.'.$index.'.beverage_id' => 'Produk tidak aktif. Pilih produk lain.']);
                         }
                     }
                     $preview = $this->impact->inspect($quantities, $products, $validated['tanggal_menerima'], 1);
@@ -198,7 +207,46 @@ final class SaveBeverageInvoice
             $rules['items.*.total_pcs'] = ['nullable', 'integer', 'min:1'];
             $rules['items.*.beverage_id'] = ['nullable', 'integer', Rule::exists(Beverage::class, 'id')];
         }
-        $validated = Validator::make($data, $rules)->validate();
+        $validated = Validator::make($data, $rules, [
+            'no_faktur.required' => 'Masukkan nomor faktur.',
+            'no_faktur.unique' => 'Nomor faktur sudah digunakan. Periksa kembali nomor pada invoice.',
+            'tanggal_order.required' => 'Pilih tanggal order.',
+            'tanggal_menerima.required' => 'Pilih tanggal penerimaan barang.',
+            'tanggal_menerima.after_or_equal' => 'Tanggal penerimaan tidak boleh lebih awal dari tanggal order.',
+            'tanggal_menerima.before_or_equal' => 'Tanggal penerimaan tidak boleh melewati hari ini.',
+            'date_format' => 'Pilih tanggal yang valid.',
+            'status.required' => 'Pilih status pembayaran.',
+            'status.in' => 'Pilih Pending atau Lunas.',
+            'metode_pembayaran.required' => 'Pilih metode pembayaran.',
+            'metode_pembayaran.in' => 'Pilih metode pembayaran yang tersedia.',
+            'items.required' => 'Tambahkan minimal satu barang.',
+            'items.min' => 'Tambahkan minimal satu barang.',
+            'items.array' => 'Periksa kembali daftar barang.',
+            'items.list' => 'Periksa kembali urutan barang.',
+            'items.*.beverage_id.required' => 'Pilih produk.',
+            'items.*.beverage_id.integer' => 'Pilih produk yang tersedia.',
+            'items.*.beverage_id.exists' => 'Pilih produk yang tersedia.',
+            'items.*.qty.required' => 'Isi jumlah dus.',
+            'items.*.qty.min' => 'Minimal 1 dus.',
+            'items.*.total_pcs.required' => 'Isi total pcs.',
+            'items.*.total_pcs.min' => 'Minimal 1 pcs.',
+            'items.*.total_pcs.max' => 'Maksimal 2.147.483.647 pcs.',
+            'items.*.harga_perdus.required' => 'Isi harga per dus.',
+            'items.*.harga_perdus.min' => 'Harga tidak boleh negatif.',
+            'items.*.biaya_ppn.min' => 'PPN tidak boleh negatif.',
+            'items.*.nama_barang.required' => 'Isi nama barang.',
+            'integer' => ':Attribute harus berupa bilangan bulat.',
+            'string' => ':Attribute harus berupa teks.',
+            'max.string' => ':Attribute maksimal :max karakter.',
+        ], [
+            'no_faktur' => 'nomor faktur',
+            'diterima_oleh' => 'nama penerima',
+            'items.*.nama_barang' => 'nama barang',
+            'items.*.qty' => 'jumlah dus',
+            'items.*.total_pcs' => 'total pcs',
+            'items.*.harga_perdus' => 'harga per dus',
+            'items.*.biaya_ppn' => 'biaya PPN',
+        ])->validate();
         $existing = $invoice?->items->keyBy('id');
         if ($invoice?->stock_posted_at) {
             $ids = collect($data['items'])->pluck('id')->map(fn ($value) => (int) $value)->sort()->values()->all();

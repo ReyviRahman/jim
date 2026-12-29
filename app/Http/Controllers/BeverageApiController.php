@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\BeverageLocations;
 use App\Actions\BeverageOperationalApproval;
 use App\Actions\BeverageStockLedger;
 use App\Models\Beverage;
@@ -17,19 +18,7 @@ class BeverageApiController extends Controller
 {
     public function search(Request $request)
     {
-        $q = $request->get('q', '');
-
-        if (strlen($q) < 1) {
-            return response()->json([]);
-        }
-
-        $beverages = Beverage::where('stok_sekarang', '>', 0)
-            ->where('nama_produk', 'like', '%'.$q.'%')
-            ->orderBy('nama_produk')
-            ->limit(10)
-            ->get(['id', 'nama_produk', 'harga_jual', 'stok_sekarang']);
-
-        return response()->json($beverages);
+        return response()->json(Beverage::searchForPos($request->string('q')->toString()));
     }
 
     public function activeDeposits(Request $request)
@@ -91,6 +80,11 @@ class BeverageApiController extends Controller
             }
 
             $keteranganBayar = $request->keterangan_bayar;
+            validator(['items' => $selectedProducts], [
+                'items' => 'required|array',
+                'items.*.beverage_id' => 'required|integer',
+                'items.*.jumlah_beli' => 'required|integer|min:1|max:2147483647',
+            ])->validate();
             $total = collect($selectedProducts)->sum(fn ($item) => $item['harga_satuan'] * $item['jumlah_beli']);
 
             if ($keteranganBayar === 'cash') {
@@ -108,8 +102,8 @@ class BeverageApiController extends Controller
                 }
             }
 
-            Beverage::query()->whereKey(collect($selectedProducts)->pluck('beverage_id')->unique())->orderBy('id')->lockForUpdate()->get();
-
+            $quantities = collect($selectedProducts)->groupBy('beverage_id')->map(fn ($items): int => $items->sum('jumlah_beli'));
+            $locked = Beverage::query()->whereKey($quantities->keys())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $deposit = null;
             $depositUsed = 0;
             $remainingTotal = 0;
@@ -173,7 +167,11 @@ class BeverageApiController extends Controller
 
             $namaStaff = $request->nama_staff;
             $shift = $request->user()->beverageShiftSnapshot();
-            $tanggal = $request->tanggal ? Carbon::parse($request->tanggal)->setTimezone('Asia/Jakarta') : now()->setTimezone('Asia/Jakarta');
+            $now = now('Asia/Jakarta');
+            $tanggal = $request->tanggal ? Carbon::parse($request->tanggal, 'Asia/Jakarta')->setTimezone('Asia/Jakarta') : $now;
+            if ($request->tanggal === $tanggal->toDateString()) {
+                $tanggal->setTimeFrom($now);
+            }
             $isHutang = $keteranganBayar === 'hutang';
             $isSplitHutang = $keteranganBayar === 'deposit' && $paymentMethodForProducts === 'hutang';
             $isLunas = ! $isHutang && ! $isSplitHutang;
@@ -187,6 +185,12 @@ class BeverageApiController extends Controller
             if (! $this->claimCheckout($request)) {
                 return back()->with('success', 'Transaksi sudah diterima.');
             }
+            foreach ($quantities as $id => $quantity) {
+                if (! $locked->has($id) || $locked[$id]->stok_kulkas < $quantity) {
+                    throw ValidationException::withMessages(['stock' => 'Stok kulkas tidak mencukupi. Ambil stok terlebih dahulu.']);
+                }
+            }
+
             $firstSale = null;
             $isSplitDeposit = $keteranganBayar === 'deposit' && $depositUsed > 0 && $remainingTotal > 0;
             $allocatedDeposit = 0;
@@ -230,8 +234,8 @@ class BeverageApiController extends Controller
                     $firstSale = $sale;
                 }
 
-                $beverage = Beverage::query()->lockForUpdate()->find($item['beverage_id']);
-                if (! $beverage || (int) $item['jumlah_beli'] < 1 || $beverage->stok_sekarang < $item['jumlah_beli']) {
+                $beverage = $locked->get($item['beverage_id']);
+                if (! $beverage || (int) $item['jumlah_beli'] < 1 || $beverage->stok_kulkas < $item['jumlah_beli']) {
                     throw ValidationException::withMessages(['stock' => 'Jumlah atau stok produk tidak mencukupi.']);
                 }
                 if ($beverage->usesStockLedger()) {
@@ -241,7 +245,7 @@ class BeverageApiController extends Controller
                         $ledger->verify($beverage, $tanggal->toDateString());
                     }
                 } else {
-                    $beverage->decrement('stok_sekarang', $item['jumlah_beli']);
+                    (new BeverageLocations)->record($beverage, $tanggal->toDateString(), -(int) $item['jumlah_beli'], 'sale', 'sale:'.$sale->id);
                 }
             }
 

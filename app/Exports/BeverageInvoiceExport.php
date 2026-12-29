@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Actions\BeverageLocations;
 use App\Actions\BeverageStockLedger;
 use App\Models\Beverage;
 use App\Models\BeverageInvoice;
@@ -127,6 +128,8 @@ class BeverageInvoiceExport implements FromView, ShouldAutoSize, WithEvents
             ->selectRaw('SUM(CASE WHEN keterangan_bayar = ? THEN jumlah_beli ELSE 0 END) as operational', ['operasional'])
             ->selectRaw('SUM(CASE WHEN keterangan_bayar <> ? THEN jumlah_beli ELSE 0 END) as sold', ['operasional'])
             ->groupBy('beverage_id')->get()->keyBy('beverage_id');
+        $adjustments = (new BeverageLocations)->adjustments($products, $start, $end);
+        $balances = (new BeverageStockLedger)->locations($products, $end, $end)->current();
         $endsToday = $end === now('Asia/Jakarta')->toDateString();
 
         foreach ($products as $product) {
@@ -149,9 +152,14 @@ class BeverageInvoiceExport implements FromView, ShouldAutoSize, WithEvents
                 $sold += $card['days']->sum('sold');
                 $operational += $card['days']->sum('operational');
             }
-            $available = $opening === null ? null : $opening + $added;
+            $adjustment = (int) $adjustments->get($product->id, 0);
+            $available = $opening === null ? null : $opening + $added + $adjustment;
             $name = $product->nama_produk.($product->trashed() ? ' (Nonaktif)' : '');
             $summary['rows'][] = ['product_id' => $product->id, 'name' => $name, 'opening' => $opening, 'added' => $added, 'available' => $available, 'sold' => $sold, 'closing' => $closing, 'operational' => $operational, 'invoice_pcs' => $invoicePcs->get($product->id)];
+            $balance = $balances[$product->id];
+            if ($balance['warehouse'] !== null || $adjustment !== 0) {
+                $summary['notes'][] = $name.': adjustment '.sprintf('%+d', $adjustment).' pcs. Lokasi fisik akhir periode — gudang '.($balance['warehouse'] ?? '—').', kulkas '.($balance['fridge'] ?? '—').'.';
+            }
             if ($opening === null) {
                 $summary['notes'][] = $name.': snapshot init '.$start.' tidak tersedia; Stok Awal dan Jumlah Stok tidak dapat ditampilkan.';
             }

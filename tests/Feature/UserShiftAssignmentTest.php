@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Actions\ExpenseApproval;
 use App\Exports\AdminExport;
 use App\Models\Beverage;
 use App\Models\BeverageSale;
 use App\Models\Expense;
+use App\Models\ExpenseRequest;
 use App\Models\MembershipTransaction;
 use App\Models\Shift;
 use App\Models\User;
@@ -165,6 +167,7 @@ class UserShiftAssignmentTest extends TestCase
         $cashier = $this->cashier();
         Livewire::actingAs($cashier)->test('pages::dashboard.admin.pengeluaran.create')
             ->set('description', 'Pengeluaran pagi historis')->set('amount', 10000)->call('save')->assertHasNoErrors();
+        app(ExpenseApproval::class)->approve(User::factory()->create(['role' => 'admin']), ExpenseRequest::sole()->id);
         $expense = Expense::query()->firstOrFail();
         $this->assertSame('Pagi', $expense->shift);
         $cashier->update(['shift' => $this->shift('kasir_gym', 'Siang')->id]);
@@ -181,6 +184,7 @@ class UserShiftAssignmentTest extends TestCase
         $cashier->update(['shift' => Shift::factory()->create(['role' => 'kasir_gym', 'name' => 'Sore'])->id]);
         Livewire::actingAs($cashier)->test('pages::dashboard.admin.pengeluaran.create')
             ->set('description', 'Pengeluaran sore')->set('amount', 10000)->call('save')->assertHasNoErrors();
+        app(ExpenseApproval::class)->approve(User::factory()->create(['role' => 'admin']), ExpenseRequest::sole()->id);
         $this->assertDatabaseHas('expenses', ['description' => 'Pengeluaran sore', 'shift' => 'Sore']);
         $this->assertSame('Sore', $cashier->refresh()->shiftSnapshot());
     }
@@ -188,7 +192,7 @@ class UserShiftAssignmentTest extends TestCase
     public function test_beverage_api_uses_authenticated_shift_and_ignores_submitted_snapshot(): void
     {
         $cashier = $this->cashier('kasir_minum', 'Siang');
-        $beverage = Beverage::factory()->create(['harga_jual' => 5000]);
+        $beverage = Beverage::factory()->create(['harga_jual' => 5000, 'stok_sekarang' => 10, 'stok_kulkas' => 10]);
         $this->actingAs($cashier)->post(route('admin.beverages.pos.process'), [
             'selected_products' => json_encode([['beverage_id' => $beverage->id, 'nama_produk' => $beverage->nama_produk, 'harga_satuan' => 5000, 'jumlah_beli' => 1]]),
             'nama_staff' => $cashier->name,
@@ -210,7 +214,7 @@ class UserShiftAssignmentTest extends TestCase
     {
         $cashier = $this->cashier('kasir_minum');
         $cashier->update(['shift' => Shift::factory()->create(['name' => 'Sore', 'role' => 'kasir_minum'])->id]);
-        $beverage = Beverage::factory()->create(['stok_sekarang' => 10]);
+        $beverage = Beverage::factory()->create(['stok_sekarang' => 10, 'stok_kulkas' => 10]);
 
         $this->actingAs($cashier)->post(route('admin.beverages.pos.process'), [
             'selected_products' => json_encode([['beverage_id' => $beverage->id, 'nama_produk' => $beverage->nama_produk, 'harga_satuan' => 5000, 'jumlah_beli' => 1]]),

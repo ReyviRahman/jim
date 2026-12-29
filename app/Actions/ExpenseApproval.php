@@ -71,7 +71,7 @@ final class ExpenseApproval
                     'nama_penghutang' => $request->requested_by_name,
                     'shift' => $request->shift,
                     'nama_produk' => $request->description,
-                    'waktu_transaksi' => $request->expense_date,
+                    'waktu_transaksi' => $request->expense_date->copy()->setTimeFrom($request->requested_at),
                     'jumlah_beli' => 0,
                     'harga_satuan' => 0,
                     'total_harga' => $request->amount,

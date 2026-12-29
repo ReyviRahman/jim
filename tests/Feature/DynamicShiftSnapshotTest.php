@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Actions\ExpenseApproval;
 use App\Models\Beverage;
 use App\Models\BeverageSale;
 use App\Models\Expense;
+use App\Models\ExpenseRequest;
 use App\Models\MembershipTransaction;
 use App\Models\Shift;
 use App\Models\User;
@@ -25,6 +27,7 @@ class DynamicShiftSnapshotTest extends TestCase
         Livewire::actingAs($cashier)->test('pages::dashboard.admin.pengeluaran.create')
             ->set('description', 'Pengeluaran Middle')->set('amount', 10000)
             ->call('save')->assertHasNoErrors();
+        app(ExpenseApproval::class)->approve(User::factory()->create(['role' => 'admin']), ExpenseRequest::sole()->id);
 
         Livewire::actingAs($cashier)->test('pages::dashboard.admin.penjualan.index')
             ->set('selectedUserId', $payer->id)->set('adminId', $cashier->id)
@@ -33,7 +36,7 @@ class DynamicShiftSnapshotTest extends TestCase
 
         $drinkShift = Shift::factory()->create(['role' => 'kasir_minum', 'name' => 'Middle']);
         $drinkCashier = User::factory()->create(['role' => 'kasir_minum', 'shift' => $drinkShift->id]);
-        $beverage = Beverage::factory()->create(['harga_jual' => 5000]);
+        $beverage = Beverage::factory()->create(['harga_jual' => 5000, 'stok_kulkas' => 1]);
         $this->actingAs($drinkCashier)->post(route('admin.beverages.pos.process'), [
             'selected_products' => json_encode([['beverage_id' => $beverage->id, 'nama_produk' => $beverage->nama_produk, 'harga_satuan' => 5000, 'jumlah_beli' => 1]]),
             'nama_staff' => $drinkCashier->name,

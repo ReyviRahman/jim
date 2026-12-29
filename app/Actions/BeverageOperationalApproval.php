@@ -29,8 +29,8 @@ final class BeverageOperationalApproval
             $products = Beverage::whereKey(collect($data['selected_products'])->pluck('beverage_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $items = collect($data['selected_products'])->map(function (array $item) use ($products): array {
                 $product = $products->get($item['beverage_id']);
-                if (! $product || $product->stok_sekarang < $item['jumlah_beli']) {
-                    throw ValidationException::withMessages(['selected_products' => 'Produk tidak tersedia atau stok tidak mencukupi.']);
+                if (! $product || $product->stok_kulkas < $item['jumlah_beli']) {
+                    throw ValidationException::withMessages(['selected_products' => 'Produk tidak tersedia atau stok kulkas tidak mencukupi. Ambil stok terlebih dahulu.']);
                 }
 
                 return ['beverage_id' => $product->id, 'nama_produk' => $product->nama_produk, 'harga_satuan' => $product->harga_jual, 'jumlah_beli' => (int) $item['jumlah_beli']];
@@ -77,13 +77,13 @@ final class BeverageOperationalApproval
             $products = $impact->lockProducts($quantities);
             foreach ($quantities as $productId => $quantity) {
                 $product = $products->get($productId);
-                if (! $product || $product->trashed() || $product->stok_sekarang < $quantity) {
-                    throw ValidationException::withMessages(['approval' => 'Produk tidak tersedia atau stok tidak mencukupi.']);
+                if (! $product || $product->trashed() || $product->stok_kulkas < $quantity) {
+                    throw ValidationException::withMessages(['approval' => 'Produk tidak tersedia atau stok kulkas tidak mencukupi. Ambil stok terlebih dahulu.']);
                 }
             }
             $date = $request->requested_at->toDateString();
             if ($date < now('Asia/Jakarta')->toDateString()) {
-                $inspection = $impact->inspect($quantities, $products, $date, -1);
+                $inspection = $impact->inspect($quantities, $products, $date, -1, fromFridge: true);
                 if ($inspection['error_count'] > 0) {
                     throw ValidationException::withMessages(['approval' => implode(' ', $inspection['errors'])]);
                 }

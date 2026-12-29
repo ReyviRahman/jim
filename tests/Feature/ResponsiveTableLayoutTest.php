@@ -211,8 +211,8 @@ class ResponsiveTableLayoutTest extends TestCase
         sort($discoveredViews);
 
         $this->assertSame($expectedViews, $discoveredViews);
-        $this->assertCount(35, $discoveredViews);
-        $this->assertSame(48, $discoveredTableCount);
+        $this->assertCount(36, $discoveredViews);
+        $this->assertSame(49, $discoveredTableCount);
     }
 
     /**
@@ -229,6 +229,7 @@ class ResponsiveTableLayoutTest extends TestCase
             'dashboard/admin/akun/trainer/⚡index.blade.php',
             'dashboard/admin/beverages/invoice.blade.php',
             'dashboard/admin/beverages/sales.blade.php',
+            'dashboard/admin/beverages/⚡daily-card.blade.php',
             'dashboard/admin/beverages/⚡deposit.blade.php',
             'dashboard/admin/beverages/⚡hutang.blade.php',
             'dashboard/admin/beverages/⚡index.blade.php',

@@ -372,7 +372,7 @@ table[data-responsive-table][data-responsive-kind="summary"] tbody > tr > td:not
     }
 
     table[data-responsive-table] tbody > tr:not(.hidden) > td:not(.hidden),
-    table[data-responsive-table] tfoot > tr:not(.hidden) > td {
+    table[data-responsive-table] tfoot > tr:not(.hidden) > td:not(.hidden) {
         display: table-cell;
         width: auto;
         padding: 0.375rem 0.5rem !important;
@@ -395,7 +395,7 @@ table[data-responsive-table][data-responsive-kind="summary"] tbody > tr > td:not
         display: none;
     }
 
-    table[data-responsive-table] tfoot {
+    table[data-responsive-table] tfoot:not(.hidden) {
         display: table-footer-group;
         padding: 0;
     }

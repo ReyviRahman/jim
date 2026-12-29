@@ -22,7 +22,7 @@ final class BeverageStockImpact
      * @param  Collection<int, Beverage>  $products
      * @return array{date: string, through: string, products: array, errors: array, error_count: int, affected_count: int, fingerprint: string}
      */
-    public function inspect(Collection $quantities, Collection $products, string $date, int $sign): array
+    public function inspect(Collection $quantities, Collection $products, string $date, int $sign, bool $fromFridge = false): array
     {
         $today = CarbonImmutable::now('Asia/Jakarta')->toDateString();
         $errors = [];
@@ -49,9 +49,12 @@ final class BeverageStockImpact
             $delta = $sign * $quantity;
             $after = $product->stok_sekarang + $delta;
             $summary[] = ['id' => $id, 'name' => $product->nama_produk, 'pcs' => $quantity, 'before' => $product->stok_sekarang, 'after' => $after];
-            hash_update($hash, json_encode([$id, $quantity, $product->stok_sekarang]));
+            hash_update($hash, json_encode([$id, $quantity, $product->stok_sekarang, $product->stok_kulkas]));
             if ($after < 0) {
                 $addError($product->nama_produk.': stok sekarang akan menjadi '.$after.'.');
+            }
+            if (! $fromFridge && $after >= 0 && $after < $product->stok_kulkas) {
+                $addError($product->nama_produk.': stok gudang tidak cukup. Ambil stok dari kulkas terlebih dahulu.');
             }
             if ($product->usesStockLedger()) {
                 if ($error = $ledger->dateError($product, $date)) {
@@ -123,7 +126,7 @@ final class BeverageStockImpact
 
                 continue;
             }
-            Beverage::withTrashed()->whereKey($id)->increment('stok_sekarang', $quantity * $sign);
+            (new BeverageLocations)->record($product, $date, $quantity * $sign, $kind, $reference, actor: $actor);
             $this->snapshots([$id], $date)->increment('jumlah', $quantity * $sign);
         }
     }

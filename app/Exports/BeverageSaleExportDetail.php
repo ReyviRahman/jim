@@ -2,9 +2,12 @@
 
 namespace App\Exports;
 
+use App\Actions\BeverageLocations;
+use App\Actions\BeverageStockLedger;
 use App\Models\Beverage;
 use App\Models\BeverageRestock;
 use App\Models\BeverageSale;
+use Carbon\CarbonImmutable;
 use Maatwebsite\Excel\Concerns\Exportable;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -92,11 +95,12 @@ class BeverageSaleExportDetail implements FromQuery, ShouldAutoSize, WithEvents,
 
     public function map($sale): array
     {
-        $this->grandTotal += $sale->total_harga;
-        $this->totalItem += $sale->jumlah_beli;
+        $this->grandTotal += $sale->productRevenue();
+        $this->totalItem += $sale->isProductSale() ? $sale->jumlah_beli : 0;
 
         $metode = [
             'cash' => 'Cash',
+            'deposit' => 'Deposit',
             'tf_bca_qris' => 'TF BCA/Qris',
             'operasional' => 'Operasional',
             'pengeluaran_umum' => 'Pengeluaran Umum',
@@ -158,7 +162,7 @@ class BeverageSaleExportDetail implements FromQuery, ShouldAutoSize, WithEvents,
 
                 $lastRow = $sheet->getHighestRow() + 1;
 
-                $sheet->setCellValue('A'.$lastRow, 'GRAND TOTAL');
+                $sheet->setCellValue('A'.$lastRow, 'TOTAL PENJUALAN');
                 $sheet->setCellValue('F'.$lastRow, $this->totalItem);
                 $sheet->setCellValue('H'.$lastRow, $this->grandTotal);
 
@@ -188,7 +192,7 @@ class BeverageSaleExportDetail implements FromQuery, ShouldAutoSize, WithEvents,
                     ->orderBy('nama_produk')
                     ->get();
 
-                $headers = ['Produk', 'Harga Modal', 'Harga Jual', 'Stok Awal', 'Ditambah', 'Jumlah Stok', 'Terjual', 'Jumlah Jual', 'Stok Akhir', 'Operasional'];
+                $headers = ['Produk', 'Harga Modal', 'Harga Jual', 'Stok Awal', 'Ditambah', 'Jumlah Stok', 'Terjual', 'Jumlah Jual', 'Stok Akhir', 'Operasional', 'Adjustment', 'Gudang (fisik)', 'Kulkas (fisik)'];
 
                 foreach ($headers as $index => $header) {
                     $col = $index + 1;
@@ -197,39 +201,26 @@ class BeverageSaleExportDetail implements FromQuery, ShouldAutoSize, WithEvents,
                 }
 
                 $currentRow = $stockDataStartRow;
+                $end = $this->end_date ?: ($this->start_date ?: now('Asia/Jakarta')->toDateString());
+                $start = $this->start_date ?: ($beverages->min('created_at')?->toDateString() ?? $end);
+                $ledger = new BeverageStockLedger;
+                $opening = $ledger->report($beverages, $start, $start)->current();
+                $closing = $ledger->report($beverages, $end, $end)->current();
+                $adjustments = (new BeverageLocations)->adjustments($beverages, $start, $end);
+                $incoming = BeverageRestock::where('tipe', 'restock')->whereBetween('tanggal', [$start, $end])
+                    ->groupBy('beverage_id')->selectRaw('beverage_id,SUM(jumlah_tambah) AS added')->pluck('added', 'beverage_id');
+                $stockSales = BeverageSale::stockTotals($beverages->modelKeys(), $start, CarbonImmutable::parse($end)->addDay()->toDateString(), daily: false)->keyBy('beverage_id');
                 foreach ($beverages as $beverage) {
-                    $stockSales = BeverageSale::where('beverage_id', $beverage->id)
-                        ->when($this->start_date, function ($query) {
-                            if (! empty($this->end_date)) {
-                                $query->whereDate('waktu_transaksi', '>=', $this->start_date)
-                                    ->whereDate('waktu_transaksi', '<=', $this->end_date);
-                            } else {
-                                $query->whereDate('waktu_transaksi', $this->start_date);
-                            }
-                        });
-
-                    $terjual = (clone $stockSales)
-                        ->whereNotIn('keterangan_bayar', ['deposit_hutang_cash', 'deposit_hutang_qris', 'operasional', 'pengeluaran_umum'])
-                        ->sum('jumlah_beli');
-                    $operasional = (clone $stockSales)
-                        ->where('keterangan_bayar', 'operasional')
-                        ->sum('jumlah_beli');
-
-                    $ditambah = BeverageRestock::where('beverage_id', $beverage->id)
-                        ->when($this->start_date, function ($query) {
-                            if (! empty($this->end_date)) {
-                                $query->whereDate('tanggal', '>=', $this->start_date)
-                                    ->whereDate('tanggal', '<=', $this->end_date);
-                            } else {
-                                $query->whereDate('tanggal', $this->start_date);
-                            }
-                        })
-                        ->sum('jumlah_tambah');
-
-                    $stokAkhir = $beverage->stok_sekarang;
-                    $jumlahStok = $stokAkhir + $terjual + $operasional;
-                    $stokAwal = $jumlahStok - $ditambah;
-                    $jumlahJual = $terjual * $beverage->harga_jual;
+                    $totals = $stockSales->get($beverage->id);
+                    $terjual = (int) ($totals->sold ?? 0);
+                    $operasional = (int) ($totals->operational ?? 0);
+                    $ditambah = (int) $incoming->get($beverage->id, 0);
+                    $adjustment = (int) $adjustments->get($beverage->id, 0);
+                    $balance = $closing[$beverage->id];
+                    $stokAkhir = $balance['close'] ?? $beverage->stok_sekarang;
+                    $stokAwal = $opening[$beverage->id]['open'] ?? ($stokAkhir + $terjual + $operasional - $ditambah - $adjustment);
+                    $jumlahStok = $stokAwal === null ? null : $stokAwal + $ditambah + $adjustment;
+                    $jumlahJual = (int) ($totals->revenue ?? 0);
 
                     $sheet->setCellValue('A'.$currentRow, $beverage->nama_produk.($beverage->trashed() ? ' (Dihapus)' : ''));
                     $sheet->setCellValue('B'.$currentRow, $beverage->harga_modal);
@@ -241,13 +232,16 @@ class BeverageSaleExportDetail implements FromQuery, ShouldAutoSize, WithEvents,
                     $sheet->setCellValue('H'.$currentRow, $jumlahJual);
                     $sheet->setCellValue('I'.$currentRow, $stokAkhir);
                     $sheet->setCellValue('J'.$currentRow, $operasional);
+                    $sheet->setCellValue('K'.$currentRow, $adjustment);
+                    $sheet->setCellValue('L'.$currentRow, $balance['warehouse'] ?? '—');
+                    $sheet->setCellValue('M'.$currentRow, $balance['fridge'] ?? '—');
 
                     $currentRow++;
                 }
 
                 $lastDataRow = $currentRow - 1;
 
-                $sheet->getStyle("A{$stockHeaderRow}:J{$stockHeaderRow}")->applyFromArray([
+                $sheet->getStyle("A{$stockHeaderRow}:M{$stockHeaderRow}")->applyFromArray([
                     'font' => ['bold' => true, 'color' => ['argb' => 'FF000000']],
                     'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF22C55E']],
                     'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
@@ -255,7 +249,7 @@ class BeverageSaleExportDetail implements FromQuery, ShouldAutoSize, WithEvents,
                 ]);
 
                 if ($lastDataRow >= $stockDataStartRow) {
-                    $sheet->getStyle("A{$stockDataStartRow}:J{$lastDataRow}")->applyFromArray([
+                    $sheet->getStyle("A{$stockDataStartRow}:M{$lastDataRow}")->applyFromArray([
                         'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
                         'font' => ['color' => ['argb' => 'FF000000']],
                     ]);
@@ -280,6 +274,7 @@ class BeverageSaleExportDetail implements FromQuery, ShouldAutoSize, WithEvents,
                 $nextTableRow = $lastDataRow + 3;
 
                 $paymentMethodConfigs = [
+                    'deposit' => ['label' => 'DEPOSIT', 'color' => 'FF0D9488'],
                     'cash' => ['label' => 'CASH', 'color' => 'FF22C55E'],
                     'tf_bca_qris' => ['label' => 'TF BCA/QRIS', 'color' => 'FF3B82F6'],
                     'operasional' => ['label' => 'OPERASIONAL', 'color' => 'FFF59E0B'],

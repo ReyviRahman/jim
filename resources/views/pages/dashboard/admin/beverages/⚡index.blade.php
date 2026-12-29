@@ -5,6 +5,7 @@ namespace App\Livewire\Pages\Dashboard\Admin\Beverages;
 use App\Exports\BeverageStockExport;
 use App\Models\Beverage;
 use App\Actions\BeverageStockLedger;
+use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Livewire\Attributes\Layout;
 use Livewire\WithPagination;
@@ -12,7 +13,34 @@ use Maatwebsite\Excel\Facades\Excel;
 
 new #[Layout('layouts::admin')] class extends Component
 {
+    use \App\Livewire\Concerns\ManagesBeverageLocations;
     use WithPagination;
+
+    public bool $showHistory=false;
+    public string $historyProduct='';
+    public string $historyKind='';
+    public string $historyLocation='';
+    public string $historyDate='';
+
+    public function updated(string $name): void
+    {
+        if (str_starts_with($name,'history')) {
+            $this->resetPage('movements');
+        }
+    }
+
+    public function getLocationHistoryProperty(): \Illuminate\Contracts\Pagination\LengthAwarePaginator
+    {
+        return \Illuminate\Support\Facades\DB::table('beverage_location_movements as m')
+            ->join('beverages as b','b.id','=','m.beverage_id')
+            ->leftJoin('users as u','u.id','=','m.user_id')
+            ->when($this->historyProduct!=='',fn($q)=>$q->where('b.nama_produk','like','%'.$this->historyProduct.'%'))
+            ->when($this->historyDate,fn($q)=>$q->whereDate('m.recorded_at',$this->historyDate))
+            ->when($this->historyKind,fn($q)=>$q->where('m.kind',$this->historyKind))
+            ->when($this->historyLocation==='gudang',fn($q)=>$q->whereColumn('warehouse_before','<>','warehouse_after'))
+            ->when($this->historyLocation==='kulkas',fn($q)=>$q->whereColumn('fridge_before','<>','fridge_after'))
+            ->orderByDesc('m.id')->paginate(10,['m.*','b.nama_produk','u.name'],'movements');
+    }
 
     public $search = '';
     public $start_date = '';
@@ -52,7 +80,7 @@ new #[Layout('layouts::admin')] class extends Component
 
     public function getIsTodayProperty(): bool
     {
-        return empty($this->start_date) || $this->start_date === date('Y-m-d');
+        return empty($this->start_date) || $this->start_date === now('Asia/Jakarta')->toDateString();
     }
 
     public function getBeveragesWithStockProperty()
@@ -68,12 +96,16 @@ new #[Layout('layouts::admin')] class extends Component
         $rows = (new BeverageStockLedger)->report($beverages->getCollection(), $date, $date)->current();
         foreach ($beverages as $beverage) {
             $row = $rows[$beverage->id];
+            $beverage->warehouse=$row['warehouse'];
+            $beverage->fridge=$row['fridge'];
+            $beverage->adjustment=$row['adjustment'];
             $beverage->stok_awal = $row['open'];
             $beverage->stok_akhir = $row['close'];
             $beverage->ditambahkan = $row['added'];
             $beverage->terjual = $row['sold'];
-            $beverage->jumlah_stok = $row['open'] === null ? null : $row['open'] + $row['added'];
-            $beverage->total_penjualan = $row['sold'] * $beverage->harga_jual;
+            $beverage->jumlah_stok = $row['open'] === null ? null : $row['open'] + $row['added'] + $row['adjustment'];
+            $beverage->total_penjualan = $row['revenue'];
+            $beverage->operasional = $row['operational'];
         }
 
         return $beverages;
@@ -91,12 +123,26 @@ new #[Layout('layouts::admin')] class extends Component
         session()->flash('success', 'Produk berhasil dinonaktifkan.');
     }
 
-    public function forceDelete($id)
+    public function forceDelete(int $id): void
     {
+        abort_unless(auth()->user()->role === 'admin', 403);
         try {
-            Beverage::withTrashed()->find($id)->forceDelete();
+            DB::transaction(function () use ($id): void {
+                $product = Beverage::onlyTrashed()->lockForUpdate()->findOrFail($id);
+                if ($product->stok_sekarang !== 0 || $product->opening_balance > 0) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['product' => 'Produk masih memiliki saldo atau stok awal.']);
+                }
+                DB::table('beverage_location_movements')->where('beverage_id', $id)
+                    ->where('kind', 'opening')->where('warehouse_after', 0)->where('fridge_after', 0)->delete();
+                $product->forceDelete();
+            });
             session()->flash('success', 'Produk berhasil dihapus permanen.');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            session()->flash('error', $e->getMessage());
         } catch (\Illuminate\Database\QueryException $e) {
+            if (($e->errorInfo[1] ?? null) !== 1451) {
+                throw $e;
+            }
             session()->flash('error', 'Gagal menghapus permanen. Produk masih memiliki data transaksi terkait.');
         }
     }
@@ -140,6 +186,11 @@ new #[Layout('layouts::admin')] class extends Component
         </div>
     @endif
 
+    <nav aria-label="Laporan stok" class="mb-4 flex gap-5 border-b border-default text-sm font-semibold">
+        <span aria-current="page" class="border-b-2 border-brand pb-3 text-heading">Daftar Stok</span>
+        <a wire:navigate href="{{ route('admin.beverages.daily-card') }}" class="pb-3 text-body hover:text-heading">Kartu Stok Harian</a>
+    </nav>
+    @include('pages.dashboard.admin.beverages.location-history')
     <div class="bg-neutral-primary-soft shadow-xs rounded-md border border-default">
         <div class="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
             <div class="flex flex-col sm:flex-row gap-2 w-full">
@@ -171,31 +222,39 @@ new #[Layout('layouts::admin')] class extends Component
 
         <div class="overflow-hidden">
             <table data-responsive-table data-responsive-breakpoint="xl" class="table-fixed w-full text-sm text-left rtl:text-right text-body">
-                <thead class="text-sm text-body bg-neutral-secondary-medium border-b border-default-medium">
+                <thead class="text-xs text-body bg-neutral-secondary-medium border-b border-default-medium">
                     <tr>
                         <th scope="col" class="px-4 py-3 font-medium">No</th>
-                        <th scope="col" class="px-4 py-3 font-medium">Produk</th>
+                        <th scope="col" class="w-[12%] px-4 py-3 font-medium">Produk</th>
                         @if($this->isAdmin)
                             <th scope="col" class="px-4 py-3 font-medium text-right">Harga Modal</th>
                         @endif
                         <th scope="col" class="px-4 py-3 font-medium text-right">Harga Jual</th>
                         <th scope="col" class="px-4 py-3 font-medium text-center">Stok Awal</th>
-                        <th scope="col" class="px-4 py-3 font-medium text-center">Ditambahkan</th>
+                        <th scope="col" class="px-4 py-3 font-medium text-center">Masuk</th>
                         <th scope="col" class="px-4 py-3 font-medium text-center">Jumlah Stok</th>
                         <th scope="col" class="px-4 py-3 font-medium text-center">Terjual</th>
+                        <th scope="col" class="px-4 py-3 font-medium text-center">Operasional</th>
                         <th scope="col" class="px-4 py-3 font-medium text-right">Total Penjualan</th>
-                        <th scope="col" class="px-4 py-3 font-medium text-center">Stok Akhir</th>
-                        <th scope="col" class="px-4 py-3 font-medium text-center">Aksi</th>
+                        <th scope="col" class="px-4 py-3 font-medium text-center">Total akhir</th>
+                        <th class="px-2 py-3 text-center">Gudang</th>
+                        <th class="px-2 py-3 text-center">Kulkas</th>
+                        <th class="px-2 py-3 text-center">Koreksi</th>
+                        <th scope="col" class="w-32 px-4 py-3 font-medium text-center">Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
+                    @php($date = \Carbon\CarbonImmutable::parse($this->start_date ?: 'today', 'Asia/Jakarta'))
                     @forelse ($this->beveragesWithStock as $beverage)
                         <tr wire:key="{{ $beverage->id }}" class="border-b border-default hover:bg-neutral-secondary-medium {{ $beverage->stok_akhir == 0 ? 'bg-red-100' : 'bg-neutral-primary-soft' }}">
                             <td class="px-4 py-3 font-medium text-heading">
                                 {{ $loop->iteration + ($this->beveragesWithStock->currentPage() - 1) * $this->beveragesWithStock->perPage() }}
                             </td>
                             <td class="px-4 py-3 font-medium text-heading">
-                                {{ $beverage->nama_produk }}
+                                <a wire:navigate href="{{ route('admin.beverages.daily-card', ['produk' => $beverage->id, 'mulai' => $date->startOfMonth()->toDateString(), 'sampai' => $date->endOfMonth()->min(now('Asia/Jakarta'))->toDateString()]) }}" class="hover:underline" title="Buka kartu stok harian">{{ $beverage->nama_produk }}</a>
+                                @if($beverage->isi_per_dus)
+                                    <span class="block text-xs font-normal text-body">{{ $beverage->isi_per_dus }} pcs/dus</span>
+                                @endif
                                 @if ($beverage->trashed())
                                     <span class="ml-2 text-xs text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">Nonaktif</span>
                                 @endif
@@ -221,6 +280,9 @@ new #[Layout('layouts::admin')] class extends Component
                             <td class="px-4 py-3 text-center text-red-600 font-semibold">
                                 {{ $beverage->terjual }}
                             </td>
+                            <td class="px-4 py-3 text-center">
+                                {{ $beverage->operasional }}
+                            </td>
                             <td class="px-4 py-3 text-right text-emerald-600 font-semibold">
                                 Rp {{ number_format($beverage->total_penjualan, 0, ',', '.') }}
                             </td>
@@ -230,7 +292,18 @@ new #[Layout('layouts::admin')] class extends Component
                                 </span>
 
                             </td>
+                            <td class="px-2 py-3 text-center tabular-nums">{{ $beverage->warehouse ?? '—' }}</td>
+                            <td class="px-2 py-3 text-center font-semibold text-emerald-700">{{ $beverage->fridge ?? '—' }}</td>
+                            <td class="px-2 py-3 text-center">{{ sprintf('%+d', $beverage->adjustment) }}</td>
                             <td class="px-4 py-3 text-center">
+                                @if ($this->isToday && !$beverage->trashed())
+                                    <div class="mx-auto mb-2 grid w-28 gap-1.5 text-xs font-bold">
+                                        <button type="button" class="min-h-8 rounded-md bg-emerald-300 px-1 py-2 text-slate-950 transition-colors hover:bg-emerald-200 active:bg-emerald-400" wire:click="openLocation({{ $beverage->id }})">Ambil Stok</button>
+                                        @if(in_array(auth()->user()->role, \App\Actions\BeverageLocations::ADJUSTERS, true))
+                                            <button type="button" class="min-h-8 rounded-md bg-amber-300 px-1 py-2 text-slate-950 transition-colors hover:bg-amber-200 active:bg-amber-400" wire:click="openLocation({{ $beverage->id }}, 'adjustment')">Adjustment</button>
+                                        @endif
+                                    </div>
+                                @endif
                                 <div class="flex items-center justify-center gap-2">
                                     @if(auth()->check() && auth()->user()->role === 'admin')
                                         {{-- Toggle Switch On/Off --}}
@@ -261,7 +334,7 @@ new #[Layout('layouts::admin')] class extends Component
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ $this->isAdmin ? 11 : 10 }}" class="px-4 py-8 text-center text-gray-500">
+                            <td colspan="{{ $this->isAdmin ? 15 : 14 }}" class="px-4 py-8 text-center text-gray-500">
                                 Belum ada data minuman.
                             </td>
                         </tr>
@@ -311,4 +384,5 @@ new #[Layout('layouts::admin')] class extends Component
         </div>
     </div>
     @endif
+    @include('pages.dashboard.admin.beverages.location-dialog')
 </div>

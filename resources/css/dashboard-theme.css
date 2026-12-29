@@ -61,6 +61,11 @@
         color: #f4f4f5;
     }
 
+    .dashboard-theme #dashboard-content :is(input, select)[aria-invalid="true"] {
+        border: 1px solid #ff717b;
+        background-color: #381e24;
+        box-shadow: inset 0 0 0 1px #ff717b;
+    }
     .dashboard-theme #dashboard-content :is(input, textarea)::placeholder { color: #a6a9af; }
     .dashboard-theme #dashboard-content input:is([type='checkbox'], [type='radio']) { accent-color: #ffed00; }
     .dashboard-theme #dashboard-content :is(a, button, input, select, textarea, summary):focus-visible {

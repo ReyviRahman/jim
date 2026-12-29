@@ -7,6 +7,7 @@ use App\Models\Beverage;
 use App\Models\BeverageSale;
 use App\Models\DepositBeverage;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -27,7 +28,7 @@ class BeverageWorkflowRegressionTest extends TestCase
 
     private function product(string $name, int $stock): Beverage
     {
-        $product = Beverage::factory()->create(['nama_produk' => $name, 'harga_jual' => 5000, 'stok_sekarang' => $stock]);
+        $product = Beverage::factory()->create(['nama_produk' => $name, 'harga_jual' => 5000, 'stok_sekarang' => $stock, 'stok_kulkas' => $stock]);
         $product->forceFill(['ledger_start' => now()->toDateString(), 'opening_balance' => $stock])->save();
 
         return $product;
@@ -59,6 +60,56 @@ class BeverageWorkflowRegressionTest extends TestCase
         $this->assertDatabaseCount('beverage_stock_movements', 0);
     }
 
+    public function test_pos_finds_active_out_of_stock_products_without_allowing_a_sale(): void
+    {
+        $empty = $this->product('air', 0);
+        $warehouse = Beverage::factory()->create(['nama_produk' => 'Air mineral', 'stok_sekarang' => 8, 'stok_kulkas' => 0]);
+        $this->product('Air lama', 0)->delete();
+        $this->getJson('/api/beverages/search?q=Air')->assertOk()->assertJsonCount(2)
+            ->assertJsonPath('0.id', $empty->id)->assertJsonPath('0.stok_sekarang', 0)
+            ->assertJsonPath('1.id', $warehouse->id)->assertJsonPath('1.stok_kulkas', 0);
+        $this->getJson('/api/beverages/search?q=')->assertJsonCount(0);
+        Livewire::test('pages::dashboard.admin.beverages.pos')
+            ->set('searchProduct', ' air ')->call('searchProducts')->assertSet('showNotFound', false)
+            ->assertSet('products.0.id', $empty->id)->call('selectProduct', $empty->id)->assertSet('selectedProducts', [])
+            ->set('searchProduct', 'unknown')->call('searchProducts')->assertSet('showNotFound', true);
+    }
+
+    public function test_empty_inactive_product_can_be_removed_but_history_survives_a_blocked_delete(): void
+    {
+        foreach (['Kosong', 'Riwayat'] as $name) {
+            Livewire::test('pages::dashboard.admin.beverages.create')->set('nama_produk', $name)
+                ->set('harga_modal', 1000)->set('harga_jual', 2000)->set('stok_awal', 0)->call('store')->assertHasNoErrors();
+            $product = Beverage::where('nama_produk', $name)->firstOrFail();
+            $index = Livewire::test('pages::dashboard.admin.beverages.index');
+            if ($name === 'Riwayat') {
+                foreach ([2, 0] as $qty) {
+                    $index->call('openLocation', $product->id, 'adjustment')->set('stockReason', 'Hitung fisik')
+                        ->set('stockAmount', $qty)->call('saveLocation')->assertHasNoErrors();
+                }
+            }
+            $index->call('delete', $product->id)->call('forceDelete', $product->id);
+            if ($name === 'Kosong') {
+                $this->assertDatabaseMissing('beverages', ['id' => $product->id]);
+                $this->assertDatabaseCount('beverage_location_movements', 0);
+            } else {
+                $this->assertSoftDeleted($product);
+                $this->assertDatabaseCount('beverage_location_movements', 3);
+            }
+        }
+    }
+
+    public function test_real_cash_includes_cash_repayments_and_excludes_non_cash_methods(): void
+    {
+        foreach (['cash' => 5000, 'deposit_hutang_cash' => 10000, 'deposit_hutang_qris' => 3000, 'pengeluaran_umum' => 2000, 'tf_bca_qris' => 4000] as $method => $amount) {
+            BeverageSale::create(['nama_produk' => 'Air', 'nama_staff' => 'Kasir', 'waktu_transaksi' => now(),
+                'shift' => 'pagi', 'jumlah_beli' => 1, 'harga_satuan' => $amount, 'total_harga' => $amount,
+                'save_deposit' => $method === 'cash' ? 10000 : 0, 'keterangan_bayar' => $method]);
+        }
+        $summary = Livewire::test('pages::dashboard.admin.beverages.sales')->get('summary');
+        $this->assertEquals(23000, $summary['real_cash']);
+    }
+
     public function test_retry_of_a_consumed_deposit_returns_success_and_posts_only_once(): void
     {
         $product = $this->product('Kopi', 5);
@@ -70,6 +121,9 @@ class BeverageWorkflowRegressionTest extends TestCase
         $this->assertSame(3, $product->refresh()->stok_sekarang);
         $this->assertSame(0, $deposit->refresh()->sisa_nominal);
         $this->assertSame(2000, BeverageSale::sole()->total_harga);
+        $product->update(['harga_jual' => 6000]);
+        $row = Livewire::test('pages::dashboard.admin.beverages.index')->get('beveragesWithStock')->first();
+        $this->assertSame(10000, $row->total_penjualan);
         $this->assertDatabaseCount('beverage_stock_movements', 1);
     }
 
@@ -92,11 +146,14 @@ class BeverageWorkflowRegressionTest extends TestCase
 
     public function test_downloaded_stock_workbook_reconciles_checkout_and_next_day_without_activity(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2030-04-08 14:38:22', 'Asia/Jakarta'));
         $product = $this->product('Teh uji', 8);
         $this->post(route('admin.beverages.pos.process'), $this->checkout($product, 'cash') + [
-            'cash_received' => 15000, 'save_change_as_deposit' => true, 'deposit_customer_name' => 'Rina',
+            'tanggal' => '2030-04-08', 'cash_received' => 15000, 'save_change_as_deposit' => true, 'deposit_customer_name' => 'Rina',
         ])->assertSessionHasNoErrors();
         $this->assertSame(5000, DepositBeverage::sole()->sisa_nominal);
+        $this->assertSame('2030-04-08 14:38:22', BeverageSale::sole()->waktu_transaksi->toDateTimeString());
+        $product->update(['harga_jual' => 6000]);
         $start = now()->toDateString();
         $this->travel(1)->days();
         $end = now()->toDateString();
@@ -108,12 +165,12 @@ class BeverageWorkflowRegressionTest extends TestCase
             file_put_contents($path, Excel::raw(new BeverageStockExport(null, $start, $end, true), ExcelFormat::XLSX));
             $sheet = IOFactory::load($path)->getActiveSheet();
             $results = [];
-            foreach ($sheet->toArray() as $row) {
+            foreach ($sheet->toArray(null, true, false) as $row) {
                 if ($row[0] === $product->nama_produk && is_numeric($row[3]) && is_numeric($row[8])) {
-                    $results[] = [(int) $row[3], (int) $row[6], (int) $row[8]];
+                    $results[] = [(int) $row[3], (int) $row[6], (int) $row[8], (int) $row[7]];
                 }
             }
-            $this->assertSame([[8, 2, 6], [6, 0, 6]], $results);
+            $this->assertSame([[8, 2, 6, 10000], [6, 0, 6, 0]], $results);
         } finally {
             unlink($path);
         }

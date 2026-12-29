@@ -50,9 +50,10 @@ class BeverageSaleExport implements FromCollection, ShouldAutoSize, WithEvents
         'tf_bca_qris' => 'TF BCA/QRIS',
         'operasional' => 'Operasional',
         'pengeluaran_umum' => 'Pengeluaran Umum',
-        'deposit_hutang_cash' => 'Deposit/Cash',
-        'deposit_hutang_qris' => 'Deposit/QRIS',
+        'deposit_hutang_cash' => 'Pelunasan Hutang Cash',
+        'deposit_hutang_qris' => 'Pelunasan Hutang QRIS',
         'hutang' => 'Hutang',
+        'deposit' => 'Deposit',
     ];
 
     public function __construct($searchProduct, $start_date, $end_date = null, private ?string $shift = null)
@@ -92,6 +93,9 @@ class BeverageSaleExport implements FromCollection, ShouldAutoSize, WithEvents
         }
 
         $sales = $query->get();
+        if ($sales->contains('keterangan_bayar', 'deposit') || $sales->contains('deposit_amount', '>', 0)) {
+            $this->keteranganBayarList[] = 'deposit';
+        }
         $this->shifts = $sales->pluck('shift')->map(fn (string $shift): string => mb_strtolower($shift))->unique()->values()->all();
 
         $this->groupedData = [];
@@ -117,13 +121,15 @@ class BeverageSaleExport implements FromCollection, ShouldAutoSize, WithEvents
             $shift = mb_strtolower($sale->shift);
             $kb = $sale->keterangan_bayar;
 
+            if ($kb !== 'deposit' && $sale->deposit_amount > 0) {
+                $this->groupedData[$shift]['deposit'] += $sale->deposit_amount;
+                $this->totalsPerKb['deposit'] += $sale->deposit_amount;
+            }
             if (isset($this->groupedData[$shift][$kb])) {
                 $this->groupedData[$shift][$kb] += $sale->total_harga;
             }
 
-            if ($kb === 'cash') {
-                $this->cashTotals[$shift] += $sale->total_harga;
-            }
+            $this->cashTotals[$shift] += $sale->cashMovement();
 
             if (! in_array($sale->nama_staff, $this->staffNames[$shift])) {
                 $this->staffNames[$shift][] = $sale->nama_staff;
@@ -133,7 +139,7 @@ class BeverageSaleExport implements FromCollection, ShouldAutoSize, WithEvents
                 $this->totalsPerKb[$kb] += $sale->total_harga;
             }
 
-            $this->grandTotal += $sale->total_harga;
+            $this->grandTotal += $sale->productRevenue();
         }
     }
 
@@ -204,7 +210,7 @@ class BeverageSaleExport implements FromCollection, ShouldAutoSize, WithEvents
                         $currentRow++;
                     }
 
-                    $sheet->setCellValue($labelColLetter.$totalCashRow, 'Total Cash '.ucfirst($shift));
+                    $sheet->setCellValue($labelColLetter.$totalCashRow, 'Real Cash '.ucfirst($shift));
                     $sheet->setCellValue($valueColLetter.$totalCashRow, $this->cashTotals[$shift]);
 
                     $sheet->getColumnDimension($labelColLetter)->setWidth($labelWidth);

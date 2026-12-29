@@ -142,9 +142,9 @@ new #[Layout('layouts::admin')] class extends Component
         $totalPengeluaran = $pengeluaranUmum;
         $totalMasuk = $cash + $transfer + $depositHutangCash + $depositHutangQris;
 
-        $penjualan = $cash + $transfer;
+        $penjualan = $data->sum(fn (\App\Models\BeverageSale $sale): int => $sale->productRevenue());
 
-        $realCash = $cash - $totalPengeluaran;
+        $realCash = $data->sum(fn (\App\Models\BeverageSale $sale): int => $sale->cashMovement());
         $balanceHijau = $totalMasuk - $totalPengeluaran;
 
         return [

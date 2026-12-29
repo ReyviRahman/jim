@@ -112,6 +112,11 @@ class DynamicShiftExportTest extends TestCase
             ]);
         }
 
+        $beverage->update(['harga_jual' => 6000]);
+        $summary = $this->render(new BeverageSaleExport('', '2026-09-01'));
+        $this->assertEquals(4270000, $summary->getCell('B13')->getValue());
+        $this->assertEquals(4490000, $summary->getCell('B10')->getValue());
+
         foreach (['2026-09-30', null] as $endDate) {
             $sheet = $this->render(new BeverageSaleExportDetail('', '2026-09-01', $endDate));
             foreach ($sheet->toArray(null, true, false) as $row) {
@@ -129,6 +134,33 @@ class DynamicShiftExportTest extends TestCase
             }
             $this->fail('Stock detail row was not exported.');
         }
+    }
+
+    public function test_deposit_only_shift_is_visible_and_does_not_increase_cash(): void
+    {
+        $this->createSale('pagi')->update(['keterangan_bayar' => 'deposit', 'deposit_amount' => 5000]);
+        $sheet = $this->render(new BeverageSaleExport('', '2026-09-10'));
+        $this->assertSame('Deposit', $sheet->getCell('A10')->getValue());
+        $this->assertEquals(5000, $sheet->getCell('B10')->getValue());
+        $this->assertEquals(0, $sheet->getCell('B11')->getValue());
+        $this->assertEquals(5000, $sheet->getCell('B14')->getValue());
+    }
+
+    public function test_stock_export_cash_total_includes_repayments_and_change_less_expenses(): void
+    {
+        $this->createSale('pagi')->update(['save_deposit' => 10000]);
+        $this->createSale('pagi')->update(['keterangan_bayar' => 'deposit_hutang_cash', 'total_harga' => 10000]);
+        $this->createSale('pagi')->update(['keterangan_bayar' => 'pengeluaran_umum', 'total_harga' => 2000]);
+        $sheet = $this->render(new BeverageStockCombinedSheet('2026-09-10', '2026-09-10', null));
+        foreach ($sheet->toArray(null, true, false) as $row) {
+            $index = array_search('GRAND TOTAL (UANG REAL)', $row, true);
+            if ($index !== false) {
+                $this->assertEquals(23000, $row[$index + 1]);
+
+                return;
+            }
+        }
+        $this->fail('Grand total kas tidak ditemukan.');
     }
 
     private function render(WithEvents $export): Worksheet

@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 final class BeverageStockLedger
 {
     /** Call under the product row lock, in the business transaction. */
-    public function post(Beverage $product, string $date, int $quantity, string $kind, string $reference, ?string $reason = null, ?int $actor = null): void
+    public function post(Beverage $product, string $date, int $quantity, string $kind, string $reference, ?string $reason = null, ?int $actor = null, ?int $fridgeChange = null): void
     {
         if ($product->ledger_start === null) {
             throw ValidationException::withMessages(['stock' => 'Saldo pembuka kartu stok belum ditetapkan.']);
@@ -31,7 +31,7 @@ final class BeverageStockLedger
             'kind' => $kind, 'reference' => $reference, 'reason' => $reason,
             'user_id' => $actor ?? auth()->id(), 'created_at' => now(),
         ]);
-        $product->increment('stok_sekarang', $quantity);
+        (new BeverageLocations)->record($product, $date, $quantity, $kind, $reference, $reason, $actor, $fridgeChange);
     }
 
     public function dateError(Beverage $product, string $date): ?string
@@ -78,36 +78,63 @@ final class BeverageStockLedger
         return $period;
     }
 
+    /** Daily location balances follow physical movement time, including backdated corrections. */
+    public function locations(Collection $products, string $start, string $end): \Generator
+    {
+        $from = $start.' 00:00:00';
+        $until = CarbonImmutable::parse($end)->addDay()->toDateString();
+        $query = DB::table('beverage_location_movements')->whereIn('beverage_id', $products->pluck('id'));
+        $previous = (clone $query)->where('recorded_at', '<', $from)->groupBy('beverage_id')->selectRaw('MAX(id)');
+        $last = (clone $query)->where('recorded_at', '>=', $from)->where('recorded_at', '<', $until)->groupBy('beverage_id', DB::raw('DATE(recorded_at)'))->selectRaw('MAX(id)');
+        $days = DB::table('beverage_location_movements')->whereIn('id', $previous)->orWhereIn('id', $last)->orderBy('id')->get()
+            ->groupBy(fn ($row) => substr($row->recorded_at, 0, 10) < $start ? 'prior' : substr($row->recorded_at, 0, 10));
+        $adjustments = $query->where('kind', 'adjustment')->whereBetween('effective_date', [$start, $end])
+            ->groupBy('beverage_id', 'effective_date')->selectRaw('beverage_id,effective_date,SUM(warehouse_after+fridge_after-warehouse_before-fridge_before) AS delta')->get()->keyBy(fn ($r) => "$r->beverage_id|$r->effective_date");
+        $balances = $days->get('prior', collect())->keyBy('beverage_id');
+        foreach (CarbonPeriod::create($start, $end) as $day) {
+            $date = $day->toDateString();
+            foreach ($days->get($date, []) as $row) {
+                $balances->put($row->beverage_id, $row);
+            }
+            $result = [];
+            foreach ($products as $product) {
+                $balance = $balances->get($product->id);
+                $result[$product->id] = ['warehouse' => $balance?->warehouse_after, 'fridge' => $balance?->fridge_after, 'adjustment' => (int) ($adjustments->get("$product->id|$date")->delta ?? 0)];
+            }
+            yield $date => $result;
+        }
+    }
+
     /** Read an entire report once, including the archived portion of a mixed range. */
     public function report(Collection $products, string $start, string $end): \Generator
     {
         $period = $this->period($products, $start, $end);
         $archive = $products->filter(fn (Beverage $p) => ! $p->ledger_start || $p->ledger_start > $start);
         $ids = $archive->pluck('id');
-        $snapshots = $incoming = $sales = collect();
+        $snapshots = $incoming = collect();
         if ($ids->isNotEmpty()) {
             $snapshots = DB::table('beverage_stok_snapshots')->whereIn('beverage_id', $ids)
                 ->whereBetween('tanggal', [$start, $end])->get()->keyBy(fn ($r) => "$r->beverage_id|$r->tanggal|$r->tipe");
             $incoming = BeverageRestock::query()->whereIn('beverage_id', $ids)->where('tipe', 'restock')
                 ->whereBetween('tanggal', [$start, $end])->selectRaw('beverage_id, tanggal, SUM(jumlah_tambah) AS qty')
                 ->groupBy('beverage_id', 'tanggal')->toBase()->get()->keyBy(fn ($r) => "$r->beverage_id|$r->tanggal");
-            $sales = BeverageSale::query()->whereIn('beverage_id', $ids)
-                ->where('waktu_transaksi', '>=', $start)->where('waktu_transaksi', '<', CarbonImmutable::parse($end)->addDay()->toDateString())
-                ->whereNotIn('keterangan_bayar', ['pengeluaran_umum', 'deposit_hutang_cash', 'deposit_hutang_qris'])
-                ->selectRaw('beverage_id, DATE(waktu_transaksi) AS day, SUM(jumlah_beli) AS qty')
-                ->groupBy('beverage_id', 'day')->toBase()->get()->keyBy(fn ($r) => "$r->beverage_id|$r->day");
         }
+        $sales = BeverageSale::stockTotals($products->pluck('id')->all(), $start, CarbonImmutable::parse($end)->addDay()->toDateString())
+            ->keyBy(fn ($r) => "$r->beverage_id|$r->day");
         $balances = collect($period)->map(fn ($row) => $row['opening'])->all();
-        foreach (CarbonPeriod::create($start, $end) as $day) {
-            $date = $day->toDateString();
+        foreach ($this->locations($products, $start, $end) as $date => $locations) {
+            $day = CarbonImmutable::parse($date);
             $rows = [];
             foreach ($products as $product) {
                 $id = $product->id;
+                $sale = $sales->get("$id|$date");
+                $revenue = (int) ($sale->revenue ?? 0);
                 if (isset($period[$id]) && $date >= $period[$id]['start']) {
                     $movement = $period[$id]['days']->get($date);
                     $open = $balances[$id];
                     $added = (int) ($movement->added ?? 0);
-                    $sold = (int) ($movement->sold ?? 0) + (int) ($movement->operational ?? 0);
+                    $sold = (int) ($movement->sold ?? 0);
+                    $operational = (int) ($movement->operational ?? 0);
                     $close = $balances[$id] += (int) ($movement->delta ?? 0);
                 } else {
                     $key = "$id|$date";
@@ -117,9 +144,10 @@ final class BeverageStockLedger
                         $close = $product->opening_balance ?? $product->stok_sekarang;
                     }
                     $added = (int) ($incoming->get($key)->qty ?? 0);
-                    $sold = (int) ($sales->get($key)->qty ?? 0);
+                    $sold = (int) ($sale->sold ?? 0);
+                    $operational = (int) ($sale->operational ?? 0);
                 }
-                $rows[$id] = compact('open', 'close', 'added', 'sold');
+                $rows[$id] = compact('open', 'close', 'added', 'sold', 'operational', 'revenue') + $locations[$id];
             }
             yield $date => $rows;
         }

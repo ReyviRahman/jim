@@ -280,6 +280,9 @@ Route::middleware('auth')->group(function () {
         Route::livewire('/beverages', 'pages::dashboard.admin.beverages.index')
             ->name('admin.beverages.index');
 
+        Route::livewire('/beverages/kartu-harian', 'pages::dashboard.admin.beverages.daily-card')
+            ->name('admin.beverages.daily-card');
+
         Route::livewire('/beverages/create', 'pages::dashboard.admin.beverages.create')
             ->name('admin.beverages.create');
 

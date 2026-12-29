@@ -123,7 +123,7 @@ class NavbarOperationalApprovalTest extends TestCase
     {
         $admin = User::factory()->create(['role' => 'admin']);
         foreach (['approveOperational', 'rejectOperational', 'deleteOperational'] as $action) {
-            $product = Beverage::factory()->create(['stok_sekarang' => 10]);
+            $product = Beverage::factory()->create(['stok_sekarang' => 10, 'stok_kulkas' => 1]);
             $request = app(BeverageOperationalApproval::class)->submit(
                 User::factory()->create(['role' => 'kasir_minum']),
                 ['selected_products' => [['beverage_id' => $product->id, 'jumlah_beli' => 1]], 'reason' => 'Rapat', 'keterangan_bayar' => 'operasional'],

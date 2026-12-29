@@ -187,6 +187,7 @@ class BeverageSaleDeletionTest extends TestCase
     public function test_split_deposit_sale_and_repayment_validation_keep_existing_payment_rules(): void
     {
         $product = $this->product();
+        $product->forceFill(['stok_kulkas' => 3])->save();
         $deposit = DepositBeverage::create(['nama_pelanggan' => 'Pelanggan', 'nominal' => 1000, 'sisa_nominal' => 1000, 'is_used' => false]);
         $this->post(route('admin.beverages.pos.process'), [
             'selected_products' => json_encode([['beverage_id' => $product->id, 'nama_produk' => $product->nama_produk, 'harga_satuan' => 1000, 'jumlah_beli' => 3]]),
