@@ -193,6 +193,27 @@ class BeverageDailyCardTest extends TestCase
         $this->assertSame(0, $card['totals']['sold']);
     }
 
+    public function test_backdated_usage_before_location_tracking_preserves_opening_and_closing_stock(): void
+    {
+        $product = Beverage::factory()->create(['stok_sekarang' => 50]);
+        $locations = new BeverageLocations;
+        $locations->record($product, '2026-12-23', 0, 'opening', 'opening');
+        $locations->submit($this->admin, $product->id, 'transfer', 'gudang', 30, '', (string) Str::uuid(), 50, 0);
+        $locations->record($product->refresh(), '2026-12-22', -1, 'operational', 'sale:4876');
+        $this->travel(1)->days();
+
+        $service = new BeverageDailyCard;
+        $rows = $service->build($product, '2026-12-22', '2026-12-24')['rows'];
+        $this->assertNull($rows[0]['fridgeOpen']);
+        $this->assertSame(0, $rows[1]['fridgeOpen']);
+        $this->assertSame(30, $rows[1]['available']);
+        $this->assertSame(-1, $rows[1]['fridgeAdjustment']);
+        $this->assertSame(29, $rows[1]['fridge']);
+        $this->assertSame(29, $rows[2]['fridgeOpen']);
+        $this->assertSame(0, $rows[2]['fridgeAdjustment']);
+        $this->assertSame([$rows[1]], $service->build($product, '2026-12-23', '2026-12-23')['rows']);
+    }
+
     public function test_prior_history_and_late_operational_approval_do_not_invent_or_double_count_stock(): void
     {
         $p = Beverage::factory()->create(['stok_sekarang' => 50]);

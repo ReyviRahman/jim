@@ -54,6 +54,12 @@ final class BeverageDailyCard
         $history = DB::table('beverage_location_movements')->where('beverage_id', $product->id);
         $firstDay = (clone $history)->orderBy('id')->value('recorded_at');
         $locationsFrom = $firstDay ? substr($firstDay, 0, 10) : null;
+        // Movements backdated before location tracking still affect the first day's closing balance.
+        $priorFridgeChange = 0;
+        if ($locationsFrom !== null && $from <= $locationsFrom && $locationsFrom <= $end->toDateString()) {
+            $priorFridgeChange = (int) (clone $history)->where('effective_date', '<', $locationsFrom)
+                ->where('kind', '!=', 'opening')->sum(DB::raw('fridge_after - fridge_before'));
+        }
         $movements = $history->whereIn('kind', ['transfer', 'adjustment'])
             ->whereBetween('effective_date', [$from, $through->toDateString()])
             ->selectRaw("effective_date AS day,
@@ -104,6 +110,9 @@ final class BeverageDailyCard
             $taken = $known ? (int) ($movement->taken ?? 0) : null;
             $returned = $known ? (int) ($movement->returned ?? 0) : null;
             $fridgeAdjustment = $known ? (int) ($movement->fridge_adjustment ?? 0) : null;
+            if ($date === $locationsFrom) {
+                $fridgeAdjustment += $priorFridgeChange;
+            }
             $warehouseAdjustment = $known ? (int) ($movement->warehouse_adjustment ?? 0) : null;
             $fridgeOpen = $known ? $fridge - $taken + $returned + $sold + $operational - $fridgeAdjustment : null;
             $warehouseOpen = $known ? $warehouse - $invoice - $manual + $taken - $returned - $warehouseAdjustment : null;
